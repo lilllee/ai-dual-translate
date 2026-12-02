@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Dual Translate — 원문 아래 번역",
+  "version": "0.1.0",
+  "description": "원문은 그대로 두고 그 아래 줄에 번역문을 붙입니다. 번역은 내가 고른 OpenAI 호환 서버(로컬 LLM, 구독 프록시 등)가 합니다.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "번역 켜기 / 끄기 · 모델 선택",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content/rules.js", "content/rich.js", "content/content.js"],
+      "css": ["content/inject.css"],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "commands": {
+    "toggle-translation": {
+      "suggested_key": { "default": "Alt+A" },
+      "description": "이 탭의 번역 켜기 / 끄기"
+    }
+  }
+}

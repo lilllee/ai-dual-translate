@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dual Translate — 번역 서버 설정</title>
+    <link rel="stylesheet" href="../ui.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1>번역 서버</h1>
+      <p class="lead">
+        OpenAI 호환(<code>/v1/chat/completions</code>) 서버를 등록합니다. 어떤 모델로 번역할지는 확장 아이콘을 눌러
+        고릅니다. 구독 로그인형 프록시 설치 방법은 <code>docs/PROXY.md</code>에 있습니다.
+      </p>
+
+      <div id="servers"></div>
+
+      <div class="actions">
+        <button id="add" type="button">서버 추가</button>
+        <button id="reset" type="button">기본값으로 되돌리기</button>
+        <span class="spacer"></span>
+        <span id="saved" class="status" role="status"></span>
+        <button id="save" type="button" class="primary">저장</button>
+      </div>
+    </main>
+
+    <template id="server-template">
+      <section class="server">
+        <label>이름 <input name="name" type="text" /></label>
+        <label
+          >주소
+          <input name="baseUrl" type="url" placeholder="http://127.0.0.1:8317/v1" spellcheck="false" />
+        </label>
+        <label
+          >API 키
+          <input name="apiKey" type="password" placeholder="없으면 비워 둠" autocomplete="off" spellcheck="false" />
+        </label>
+        <label
+          >직접 추가할 모델
+          <input name="models" type="text" placeholder="쉼표로 구분. 예: gpt-5.1(low)" spellcheck="false" />
+        </label>
+        <label
+          >추가 요청 값 (JSON)
+          <textarea name="body" rows="6" spellcheck="false" placeholder="{}"></textarea>
+        </label>
+        <div class="row">
+          <button name="test" type="button">연결 확인</button>
+          <span class="status" data-role="result"></span>
+          <span class="spacer"></span>
+          <button name="remove" type="button">삭제</button>
+        </div>
+      </section>
+    </template>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

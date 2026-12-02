@@ -1,0 +1,20 @@
+{
+  "servers": [
+    {
+      "id": "my-llm",
+      "name": "내 LLM 서버 (vLLM)",
+      "baseUrl": "http://192.0.2.10:8000/v1",
+      "apiKey": "",
+      "body": { "temperature": 0, "max_tokens": 4096, "chat_template_kwargs": { "enable_thinking": false } },
+      "models": ["my-model-name"]
+    },
+    {
+      "id": "proxy",
+      "name": "구독 프록시 (ChatGPT)",
+      "baseUrl": "http://127.0.0.1:8317/v1",
+      "apiKey": "",
+      "body": {},
+      "models": []
+    }
+  ]
+}

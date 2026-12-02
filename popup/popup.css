@@ -1,0 +1,59 @@
+body {
+  width: 300px;
+  padding: 12px;
+}
+#toggle {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 14px;
+}
+#toggle.on {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.server {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.server header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.server .name {
+  font-weight: 600;
+}
+.server label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.server .empty {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.models {
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+
+footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+}
+.hint {
+  font-size: 11px;
+  color: var(--muted);
+}

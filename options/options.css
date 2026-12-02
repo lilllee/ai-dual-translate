@@ -1,0 +1,58 @@
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 28px 20px 48px;
+}
+h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+.lead {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+code {
+  font: 12px/1.4 Consolas, monospace;
+}
+
+.server {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.server label {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+.server input,
+.server textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 6px 8px;
+}
+.server textarea {
+  font: 12px/1.5 Consolas, monospace;
+  resize: vertical;
+}
+.server [aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.row,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.spacer {
+  flex: 1;
+}

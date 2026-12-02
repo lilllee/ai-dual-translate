@@ -1,0 +1,11 @@
+{
+  "name": "dual-translate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "test:shortcut": "node tests/e2e/shortcut.mjs"
+  }
+}

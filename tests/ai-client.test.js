@@ -1,0 +1,214 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { translateTexts } from "../lib/ai-client.js";
+
+const CONFIG = {
+  service: {
+    apiUrl: "http://vllm.test/v1/chat/completions",
+    apiKey: "dummy",
+    model: "qwen-test",
+    bodyConfigs: { temperature: 0, max_tokens: 4096, chat_template_kwargs: { enable_thinking: false } },
+    requestTimeoutMs: 5000,
+    retry: 1,
+    retryDelayMs: 0,
+  },
+  targetLanguage: { code: "ko", name: "Korean" },
+};
+
+// vLLM의 비스트리밍 응답 형태 그대로.
+function jsonReply(content, extraMessage = {}) {
+  return () =>
+    new Response(
+      JSON.stringify({
+        id: "chatcmpl-1",
+        object: "chat.completion",
+        model: "qwen-test",
+        choices: [{ index: 0, message: { role: "assistant", content, ...extraMessage }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+}
+
+// vLLM의 스트리밍(SSE) 응답 형태 그대로. rawChunks는 네트워크 조각 경계를 흉내 낸다.
+function sseReply(rawChunks) {
+  return () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream({
+      start(controller) {
+        for (const chunk of rawChunks) controller.enqueue(encoder.encode(chunk));
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" } });
+  };
+}
+
+const sseLine = (delta, finish = null) =>
+  `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+
+function fakeFetch(...responders) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    const responder = responders[Math.min(calls.length, responders.length - 1)];
+    calls.push({ url, init, body: JSON.parse(init.body) });
+    return responder(url, init);
+  };
+  return { fetch, calls };
+}
+
+const userText = (call) => call.body.messages.find((m) => m.role === "user").content;
+
+test("문단 하나를 번역해 그대로 돌려준다", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("안녕하세요."));
+  const result = await translateTexts(["Hello."], CONFIG, { fetch });
+  assert.deepEqual(result, ["안녕하세요."]);
+  assert.equal(calls.length, 1);
+});
+
+test("요청은 설정한 주소·모델로 가고 thinking을 끈다", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("안녕하세요."));
+  await translateTexts(["Hello."], CONFIG, { fetch });
+  const [call] = calls;
+  assert.equal(call.url, "http://vllm.test/v1/chat/completions");
+  assert.equal(call.init.method, "POST");
+  assert.equal(call.init.headers.Authorization, "Bearer dummy");
+  assert.equal(call.body.model, "qwen-test");
+  assert.equal(call.body.temperature, 0);
+  assert.equal(call.body.max_tokens, 4096);
+  assert.deepEqual(call.body.chat_template_kwargs, { enable_thinking: false });
+  assert.equal(call.body.stream, true);
+});
+
+test("서버별 추가 설정이 없으면 vLLM 전용 항목·temperature 를 보내지 않는다", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("안녕하세요."));
+  const config = { ...CONFIG, service: { ...CONFIG.service, model: "gpt-x", bodyConfigs: {} } };
+  await translateTexts(["Hello."], config, { fetch });
+  assert.deepEqual(Object.keys(calls[0].body).sort(), ["messages", "model", "stream"]);
+});
+
+test("API 키가 비어 있으면 Authorization 헤더를 보내지 않는다", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("안녕하세요."));
+  await translateTexts(["Hello."], { ...CONFIG, service: { ...CONFIG.service, apiKey: "" } }, { fetch });
+  assert.equal("Authorization" in calls[0].init.headers, false);
+});
+
+test("프롬프트에 목표 언어와 원문이 들어간다", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("안녕하세요."));
+  await translateTexts(["Hello there, friend."], CONFIG, { fetch });
+  const system = calls[0].body.messages.find((m) => m.role === "system").content;
+  assert.match(system, /Korean/);
+  assert.match(userText(calls[0]), /Hello there, friend\./);
+});
+
+test("여러 문단은 %% 로 이어 한 번에 보내고 응답을 %% 로 나눈다", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("첫째 문단.\n\n%%\n\n둘째 문단.\n\n%%\n\n셋째 문단."));
+  const result = await translateTexts(["First.", "Second.", "Third."], CONFIG, { fetch });
+  assert.deepEqual(result, ["첫째 문단.", "둘째 문단.", "셋째 문단."]);
+  assert.equal(calls.length, 1);
+  assert.ok(userText(calls[0]).includes("First.\n\n%%\n\nSecond.\n\n%%\n\nThird."));
+});
+
+test("응답 끝에 구분자가 하나 더 붙어도 문단 수가 맞으면 받아들인다", async () => {
+  const { fetch } = fakeFetch(jsonReply("첫째.\n%%\n둘째.\n%%\n"));
+  assert.deepEqual(await translateTexts(["First.", "Second."], CONFIG, { fetch }), ["첫째.", "둘째."]);
+});
+
+test("응답 문단 수가 다르면 문단을 하나씩 따로 다시 요청한다", async () => {
+  const { fetch, calls } = fakeFetch(
+    jsonReply("첫째와 둘째가 합쳐진 문단."),
+    jsonReply("첫째."),
+    jsonReply("둘째."),
+  );
+  const result = await translateTexts(["First.", "Second."], CONFIG, { fetch });
+  assert.deepEqual(result, ["첫째.", "둘째."]);
+  assert.equal(calls.length, 3);
+  assert.ok(userText(calls[1]).includes("First.") && !userText(calls[1]).includes("Second."));
+  assert.ok(userText(calls[2]).includes("Second.") && !userText(calls[2]).includes("First."));
+});
+
+test("응답 앞뒤 공백과 코드 펜스, 선행 ## 를 걷어낸다", async () => {
+  const { fetch } = fakeFetch(jsonReply("\n\n```\n## 안녕하세요.\n```\n"));
+  assert.deepEqual(await translateTexts(["Hello."], CONFIG, { fetch }), ["안녕하세요."]);
+});
+
+test("reasoning 필드는 번역문에 섞이지 않는다", async () => {
+  const { fetch } = fakeFetch(jsonReply("안녕하세요.", { reasoning: "The user wants a Korean translation..." }));
+  assert.deepEqual(await translateTexts(["Hello."], CONFIG, { fetch }), ["안녕하세요."]);
+});
+
+test("스트리밍 응답은 조각이 줄 중간에서 끊겨도 이어 붙인다", async () => {
+  const stream =
+    sseLine({ role: "assistant", content: "" }) +
+    sseLine({ reasoning: "thinking..." }) +
+    sseLine({ content: "좋은" }) +
+    sseLine({ content: " 아침입니다." }, "stop") +
+    "data: [DONE]\n\n";
+  const cut = stream.indexOf("좋은") + 1; // 한글 글자 사이, JSON 중간
+  const { fetch } = fakeFetch(sseReply([stream.slice(0, cut), stream.slice(cut)]));
+  assert.deepEqual(await translateTexts(["Good morning."], CONFIG, { fetch }), ["좋은 아침입니다."]);
+});
+
+test("빈 목록이면 요청 없이 빈 결과", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("x"));
+  assert.deepEqual(await translateTexts([], CONFIG, { fetch }), []);
+  assert.equal(calls.length, 0);
+});
+
+test("HTML이 돌아오면 NOT_API 오류 (포트를 잘못 지정한 경우)", async () => {
+  const html = () =>
+    new Response("<!doctype html><html><body>Spark Dashboard</body></html>", {
+      status: 200,
+      headers: { "content-type": "text/html" },
+    });
+  const { fetch, calls } = fakeFetch(html);
+  await assert.rejects(translateTexts(["Hello."], CONFIG, { fetch }), (err) => err.code === "NOT_API");
+  assert.equal(calls.length, 1);
+});
+
+test("서버에 닿지 않으면 재시도 후 NETWORK_ERROR", async () => {
+  const down = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  const { fetch, calls } = fakeFetch(down);
+  await assert.rejects(translateTexts(["Hello."], CONFIG, { fetch }), (err) => err.code === "NETWORK_ERROR");
+  assert.equal(calls.length, 2); // 최초 1회 + retry 1회
+});
+
+test("한 번 끊겼다가 재시도에 성공하면 정상 결과", async () => {
+  const down = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  const { fetch, calls } = fakeFetch(down, jsonReply("안녕하세요."));
+  assert.deepEqual(await translateTexts(["Hello."], CONFIG, { fetch }), ["안녕하세요."]);
+  assert.equal(calls.length, 2);
+});
+
+test("4xx 응답은 재시도하지 않고 HTTP_ERROR", async () => {
+  const bad = () =>
+    new Response(JSON.stringify({ error: { message: "model not found" } }), {
+      status: 404,
+      headers: { "content-type": "application/json" },
+    });
+  const { fetch, calls } = fakeFetch(bad);
+  await assert.rejects(
+    translateTexts(["Hello."], CONFIG, { fetch }),
+    (err) => err.code === "HTTP_ERROR" && /404/.test(err.message),
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("시간 제한을 넘기면 TIMEOUT", async () => {
+  const hang = (url, init) =>
+    new Promise((_, reject) => {
+      init.signal.addEventListener("abort", () => reject(init.signal.reason));
+    });
+  const { fetch } = fakeFetch(hang);
+  const config = { ...CONFIG, service: { ...CONFIG.service, requestTimeoutMs: 20, retry: 0 } };
+  await assert.rejects(translateTexts(["Hello."], config, { fetch }), (err) => err.code === "TIMEOUT");
+});
+
+test("번역문이 비어 있으면 BAD_RESPONSE", async () => {
+  const { fetch } = fakeFetch(jsonReply("   "));
+  await assert.rejects(translateTexts(["Hello."], CONFIG, { fetch }), (err) => err.code === "BAD_RESPONSE");
+});

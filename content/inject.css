@@ -1,0 +1,80 @@
+/* 번역문: 원문 블록 안쪽 끝에 새 줄로 붙는다. 글꼴·크기는 원문에서 물려받는다. */
+.dualtr-wrapper {
+  display: block !important;
+  margin: 0.3em 0 0 !important;
+  padding: 0 !important;
+  opacity: 0.78; /* 원문과 구별되도록 약간 옅게. 구별이 필요 없으면 1로. */
+  white-space: normal !important;
+  text-transform: none !important;
+  font: inherit;
+  color: inherit;
+}
+
+/* 번역문이 잘리는 상자(줄 수 제한, 고정 높이)의 제한을 푼다 */
+[data-dualtr-unclamp] {
+  -webkit-line-clamp: unset !important;
+  line-clamp: unset !important;
+  max-height: none !important;
+  height: auto !important;
+}
+
+/* 응답을 기다리는 동안 */
+.dualtr-wrapper.dualtr-loading::after {
+  content: "번역 중…";
+  font-size: 0.8em;
+  font-weight: normal;
+  opacity: 0.6;
+  animation: dualtr-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dualtr-pulse {
+  50% { opacity: 0.25; }
+}
+
+/* 오류 안내 */
+.dualtr-toast {
+  all: initial;
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 380px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #1f2937;
+  color: #f9fafb;
+  font: 13px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+}
+
+.dualtr-toast .dualtr-toast-message {
+  all: unset;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.dualtr-toast button {
+  all: unset;
+  flex: none;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dualtr-toast button.dualtr-retry {
+  background: #2563eb;
+  color: #fff;
+}
+
+.dualtr-toast button.dualtr-close {
+  color: #9ca3af;
+}
+
+.dualtr-toast button:hover {
+  filter: brightness(1.2);
+}

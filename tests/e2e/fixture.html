@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dual Translate e2e fixture</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 0 24px; max-width: 760px; }
+  nav { display: flex; gap: 16px; padding: 8px 0; }
+  .menu-row a { display: inline-block; margin-right: 12px; }
+  .spacer { height: 6000px; }
+</style>
+</head>
+<body>
+<nav id="nav">
+  <a href="#">Home</a>
+  <a href="#" id="nav-long">Documentation and guides for developers</a>
+  <a href="#">Pricing</a>
+</nav>
+<div id="menu-row" class="menu-row"><a href="#">Latest news</a> <a href="#">World affairs</a> <a href="#">Technology</a> <a href="#">Science</a></div>
+<div id="pipe-menu"><b><a href="#">Hacker Times</a></b> <a href="#">new</a> | <a href="#">past</a> | <a href="#">comments</a> | <a href="#">ask</a> | <a href="#">show</a> | <a href="#">jobs</a></div>
+<div id="headline"><span><a href="#">Bacteria linked to bowel disease identified with help from gamers</a> <small>(<a href="#">example.edu</a>)</small></span></div>
+<div id="byline">1332 points by <a href="#">mtw14</a> <a href="#">13 hours ago</a> | <a href="#">543 comments</a></div>
+<p id="linked"><a href="#" style="color: rgb(200, 0, 0)">A long headline that is one single link to the full story</a></p>
+
+<main id="article">
+  <h1 id="title">Getting started</h1>
+  <p id="p1">The service worker is the extension's <a href="#">event handler</a>. It wakes up when an event fires and goes back to sleep when it has nothing left to do.</p>
+  <p id="hatnote">Not to be confused with <a href="#">Transliteration</a> or <a href="#">Word-sense disambiguation</a>.</p>
+  <button id="btn" type="button">Subscribe to the weekly newsletter today</button>
+  <p id="short">Read more</p>
+  <ul>
+    <li id="li1">Use the <strong>storage API</strong> to keep data between restarts of the worker.</li>
+    <li id="li-short">Overview</li>
+  </ul>
+  <pre id="code"><code>const answer = computeTheAnswerToEverything(42, "please be quick about it");</code></pre>
+  <p id="ko">이 문단은 이미 한국어로 쓰여 있어서 번역할 필요가 전혀 없습니다.</p>
+  <p id="num">2024-12-02 · 14:30 · $1,299.00</p>
+  <table><tr><td id="td1">Requests are grouped so the local model is not flooded.</td></tr></table>
+  <div id="mixed">Stray text sitting directly in a container that also holds blocks.
+    <p id="inner">This inner paragraph should still get its own translation line.</p>
+  </div>
+  <p id="hidden" style="display:none">This paragraph is hidden and must never be sent to the model.</p>
+</main>
+
+<!-- 번역문이 잘리는 카드: 줄 수 제한 / 고정 높이 -->
+<section id="cards" style="width: 260px">
+  <h3 id="clamped" style="display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0"><a href="#">A card headline that is long enough to be cut off after two lines in a narrow card layout</a></h3>
+  <div id="fixed" style="height: 1.5em; overflow: hidden">A teaser line inside a box with a fixed height that hides whatever overflows.</div>
+</section>
+
+<!-- 프레임: 본문이 든 것 / 광고 크기의 작은 것 -->
+<iframe id="frame" src="/frame.html" width="600" height="260"></iframe>
+<iframe id="ad" src="/frame.html?ad" width="300" height="120"></iframe>
+
+<!-- Shadow DOM: 열린 것 / 닫힌 것 -->
+<article-card id="shadow-host"></article-card>
+<closed-card id="closed-host"></closed-card>
+<script>
+  const openRoot = document.querySelector("#shadow-host").attachShadow({ mode: "open" });
+  openRoot.innerHTML =
+    '<nav id="shadow-nav"><a href="#">A menu entry inside the shadow tree that is rather long</a></nav>' +
+    '<p id="shadow-p">A paragraph living inside a shadow tree that should be translated too.</p>';
+  // 닫힌 shadow root 는 밖에서 접근할 수 없으므로 검사용으로만 참조를 남겨 둔다.
+  window.__closedRoot = document.querySelector("#closed-host").attachShadow({ mode: "closed" });
+  window.__closedRoot.innerHTML =
+    '<p id="closed-p">Text inside a closed shadow tree is still part of the page for the reader.</p>';
+</script>
+
+<div class="spacer"></div>
+<p id="far">This paragraph sits far below the fold and is translated only after scrolling.</p>
+</body>
+</html>
