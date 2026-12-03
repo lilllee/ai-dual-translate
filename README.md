@@ -5,6 +5,9 @@
 A Chrome / Edge extension. It puts the translation on a new line under the original text, and summarizes the page you are reading.
 The model is yours: Ollama, LM Studio, vLLM, or any OpenAI-compatible API. You need one of those — the extension does not come with a model.
 
+> This is a personal project. I build it for my own use and fix what bothers me while using it.
+> You are welcome to use it or fork it, but issues and pull requests may go unanswered.
+
 ![Translation shown under each paragraph](docs/images/translate.png)
 
 ![Summary panel next to the article](docs/images/summary.png)
