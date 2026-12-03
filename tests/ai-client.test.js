@@ -200,8 +200,14 @@ test("4xx 응답은 재시도하지 않고 HTTP_ERROR", async () => {
 
 test("시간 제한을 넘기면 TIMEOUT", async () => {
   const hang = (url, init) =>
-    new Promise((_, reject) => {
-      init.signal.addEventListener("abort", () => reject(init.signal.reason));
+    new Promise((resolve, reject) => {
+      // AbortSignal.timeout 의 타이머는 프로세스를 붙잡지 않는다. 기다리는 것이 그것뿐이면 Node 22 는
+      // 신호가 오기 전에 테스트를 끝내 버린다 → 신호가 올 때까지 프로세스를 붙잡아 둔다.
+      const keepAlive = setTimeout(resolve, 1000);
+      init.signal.addEventListener("abort", () => {
+        clearTimeout(keepAlive);
+        reject(init.signal.reason);
+      });
     });
   const { fetch } = fakeFetch(hang);
   const config = { ...CONFIG, service: { ...CONFIG.service, requestTimeoutMs: 20, retry: 0 } };
