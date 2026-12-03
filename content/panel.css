@@ -42,7 +42,7 @@
   box-shadow: -10px 0 30px var(--shadow);
   font: 14.5px/1.75 "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
   text-align: left;
-  word-break: keep-all;
+  word-break: keep-all; /* 한국어: 낱말 가운데서 줄을 꺾지 않는다 */
   overflow-wrap: anywhere;
   outline: none;
   animation: slide-in 0.18s ease-out;
@@ -390,4 +390,20 @@ footer {
   background: none;
   color: var(--text);
   text-decoration: underline;
+}
+
+/* 답의 언어에 맞춘 줄바꿈과 글꼴. 일본어·중국어는 띄어쓰기가 없어 글자 사이에서 꺾어야 한다. */
+.answer:lang(ja),
+.answer:lang(zh) {
+  word-break: normal;
+  line-break: strict;
+}
+.answer:lang(ja) {
+  font-family: "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", "Meiryo", system-ui, sans-serif;
+}
+.answer:lang(zh-CN) {
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+}
+.answer:lang(zh-TW) {
+  font-family: "Microsoft JhengHei UI", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
 }

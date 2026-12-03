@@ -1,80 +1,142 @@
 # ai-dual-translate
 
-```
-The service worker is the extension's event handler.
-서비스 워커는 확장 프로그램의 이벤트 핸들러입니다.
-```
+[한국어](README.ko.md)
 
-## 설치
+A Chrome / Edge extension. It puts the translation on a new line under the original text, and summarizes the page you are reading.
+The model is yours: Ollama, LM Studio, vLLM, or any OpenAI-compatible API. You need one of those — the extension does not come with a model.
 
-```
-git clone <이 저장소>
-```
+![Translation shown under each paragraph](docs/images/translate.png)
 
-`chrome://extensions` → 개발자 모드 → "압축해제된 확장 프로그램을 로드합니다" → 폴더 선택.
+![Summary panel next to the article](docs/images/summary.png)
 
-## 사용
-
-1. 아이콘 클릭 → 모델 선택
-2. "이 탭 번역 켜기" (또는 `Alt+A`)
-
-화면에 보이는 문단만 번역한다. 스크롤하면 이어서 한다. 메뉴·버튼·코드는 건드리지 않는다.
-
-## 요약 · 분석
-
-보고 있는 글을 URL 복사해서 AI한테 붙여 넣는 대신:
-
-- `Alt+S` → 요약
-- 아이콘 → "이 글 요약" / "이 글 분석"
-- 페이지 우클릭 → "이 글 요약" / "이 글 분석"
-
-오른쪽에 패널이 뜬다. 본문만 뽑아서 보낸다 (메뉴·사이드바·댓글 제외, iframe 안의 글도 됨). 답은 쓰는 대로 보인다.
-패널에서 이어서 물어볼 수 있다. `Esc` 로 닫는다.
-
-단축키가 안 먹으면 `chrome://extensions/shortcuts` 에서 지정.
-글이 아주 길면 앞 12만 자만 보낸다. `lib/config.js` 의 `reader.maxChars`.
-
-## 모델
-
-OpenAI 호환(`/v1/chat/completions`)이면 뭐든 된다. vLLM, Ollama, LM Studio, 프록시.
-
-기본값은 `http://127.0.0.1:8000/v1`. 바꾸는 방법은 둘 중 하나:
-
-- 아이콘 → **서버 설정** (브라우저에만 저장됨)
-- `config.local.example.json` → `config.local.json` 으로 복사해서 수정 (git에 안 올라감)
-
-### ChatGPT 구독으로 쓰기
-
-에이전트(Claude Code, Codex)한테 아래 md 로 작업 지시
+## Install
 
 ```
-docs/AGENT_SETUP.md 
+git clone https://github.com/lilllee/ai-dual-translate.git
 ```
 
-직접 하는 방법 [docs/PROXY.md](docs/PROXY.md).
+No git? **Code → Download ZIP** on GitHub, then unzip.
 
-## 구조
+`chrome://extensions` (Edge: `edge://extensions`) → turn on Developer mode → **Load unpacked** → pick the folder.
+
+The settings page opens. Add your model server, press **Test connection**, then **Save**.
+
+To update: `git pull`, then press the reload button on the extensions page. There is no auto-update.
+
+## Use
+
+1. Click the icon → pick a model
+2. **Translate this tab** (or `Alt+A`)
+
+Only paragraphs on screen are translated. It continues as you scroll. Menus, buttons and code are left alone.
+
+## Summary · analysis
+
+Instead of copying the URL into a chatbot:
+
+- `Alt+S` → summary
+- icon → **Summarize this page** / **Analyze this page**
+- right-click the page → the same two
+
+A panel opens on the right. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). The answer appears as it is written.
+You can ask follow-up questions in the panel. `Esc` closes it.
+
+If a shortcut does nothing, set it at `chrome://extensions/shortcuts`.
+
+## Model server
+
+Anything that speaks OpenAI's `/v1/chat/completions`.
+
+Icon → **Server settings** → **Add a server**: Ollama, LM Studio, vLLM, OpenAI API, OpenRouter, or type an address. Servers running on your computer are marked.
+The address and API key stay in this browser.
+
+### Ollama
+
+Ollama refuses requests from browser extensions unless you allow them. The model list loads, but translation fails with HTTP 403.
+Set `OLLAMA_ORIGINS` and restart Ollama:
+
+```
+# Windows (PowerShell), then quit Ollama from the tray and start it again
+setx OLLAMA_ORIGINS "chrome-extension://*"
+
+# macOS, then restart the Ollama app
+launchctl setenv OLLAMA_ORIGINS "chrome-extension://*"
+
+# Linux (systemd): systemctl edit ollama, add the line below under [Service], then systemctl restart ollama
+Environment="OLLAMA_ORIGINS=chrome-extension://*"
+
+# or just for one run
+OLLAMA_ORIGINS="chrome-extension://*" ollama serve
+```
+
+`chrome-extension://*` lets every extension you have installed talk to Ollama. To allow only this one, use its ID from the extensions page: `chrome-extension://<id>`.
+
+Long articles need a large context window. If summaries ignore the end of a page, raise `OLLAMA_CONTEXT_LENGTH`.
+
+Checked with Ollama 0.40.19 on Windows (the one-run form).
+
+### ChatGPT subscription
+
+Through a local proxy ([CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)). Instructions are in Korean: [docs/PROXY.md](docs/PROXY.md), or hand [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md) to a coding agent.
+This is an unofficial route and may be against the service's terms. Use it at your own risk.
+
+### Your own defaults
+
+Copy `config.local.example.json` to `config.local.json` and edit it. It replaces the default server list and is ignored by git.
+
+## Language
+
+The interface is English or Korean, following the browser.
+The language to translate into is set on the settings page: Korean, English, Japanese, Chinese (Simplified / Traditional), Spanish, French, German. It starts as your browser's language.
+
+Most testing has been English → Korean. Other languages use the same prompts and have had little testing.
+
+## Privacy
+
+- Page text goes to the server you configured, and nowhere else. There is no telemetry and no server of ours.
+- Server addresses and API keys are stored in this browser only (`chrome.storage.local`).
+- It asks for access to all sites because it has to read and write on whatever page you translate or summarize. Nothing about a page is read or sent until you turn it on there.
+
+## Limits
+
+- Chrome / Edge 116 or newer. Firefox is not supported.
+- Does not work on `chrome://` pages, the extension store, or the built-in PDF viewer.
+- The article finder is rule-based. On list pages and portals it can pick the wrong block.
+- Very long articles are cut at 120,000 characters (`reader.maxChars` in `lib/config.js`).
+- The panel covers 420px of the page.
+- When translating into a Latin-script language (English, Spanish, …), paragraphs already in that language are still sent; they are dropped when the model returns them unchanged.
+
+## Layout
 
 ```
 manifest.json
-background.js        요청 대행, 켜기/끄기
-content/content.js   문단 찾기, 번역문 붙이기
-content/rules.js     무엇을 번역할지
-content/rich.js      링크·강조 보존
-content/article.js   본문 뽑기 (요약·분석용)
-content/panel.js     요약·분석 패널
-lib/ai-client.js     chat/completions 호출
-lib/prompts.js       프롬프트
-lib/render.js        답(Markdown) → HTML
-lib/settings.js      서버 목록, 모델 선택
-popup/  options/     화면
-vendor/words/        @pierre/words 코어 (Markdown 변환기, WASM)
+background.js        sends requests, turns tabs on and off
+content/content.js   finds paragraphs, attaches translations
+content/rules.js     what to translate
+content/rich.js      keeps links and emphasis
+content/article.js   extracts the article (summary · analysis)
+content/panel.js     the reading panel
+content/i18n.js      interface text (en, ko)
+lib/ai-client.js     chat/completions
+lib/prompts.js       prompts
+lib/render.js        answer (Markdown) → HTML
+lib/settings.js      servers, model, language
+popup/  options/     screens
+vendor/words/        @pierre/words core (Markdown renderer, WASM)
+_locales/            name and description for the browser
 ```
 
-## 테스트
+No build step, no npm dependencies.
+
+## Tests
 
 ```
-npm test              # 단위. node만 있으면 됨
-npm run test:e2e      # 진짜 브라우저 + 진짜 모델. config.local.json 필요
-npm run test:e2e:long # 답이 늦게 오는 모델 (1분쯤 걸림)
+npm test               # unit. needs only node 22+
+npm run test:e2e:setup # real browser, fake model: first run, settings page, languages
+npm run test:e2e       # real browser + real model. needs config.local.json
+npm run test:e2e:long  # a model that answers late (about a minute)
 ```
+
+## License
+
+MIT. `vendor/words/` is Apache-2.0 (see the files there).

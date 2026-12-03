@@ -5,7 +5,8 @@
   if (globalThis.__dualtrPanelLoaded || window !== window.top) return;
   globalThis.__dualtrPanelLoaded = true;
 
-  const MODES = { summary: "요약", analysis: "분석" };
+  const { t } = globalThis.__dualtrI18n;
+  const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis") };
 
   let config = null;
   let host = null; // 페이지에 붙인 요소 (그 안의 shadow root 에 패널이 있다)
@@ -92,10 +93,10 @@
       meta: el("p", { class: "meta" }),
       scroll: el("div", { class: "scroll" }),
       thread: el("div", { class: "thread", "aria-live": "polite" }),
-      question: el("textarea", { rows: "1", placeholder: "이 글에 대해 더 묻기", "aria-label": "이 글에 대해 더 묻기" }),
-      ask: el("button", { type: "submit", class: "primary", text: "묻기" }),
-      copy: el("button", { type: "button", class: "copy", text: "답 복사" }),
-      again: el("button", { type: "button", class: "again", text: "다시 만들기" }),
+      question: el("textarea", { rows: "1", placeholder: t("askPlaceholder"), "aria-label": t("askPlaceholder") }),
+      ask: el("button", { type: "submit", class: "primary", text: t("ask") }),
+      copy: el("button", { type: "button", class: "copy", text: t("copy") }),
+      again: el("button", { type: "button", class: "again", text: t("regenerate") }),
     };
 
     const tabs = el("div", { class: "tabs", role: "tablist" });
@@ -104,7 +105,7 @@
       ui.tabs[key].addEventListener("click", () => select(key));
       tabs.append(ui.tabs[key]);
     }
-    const closeButton = el("button", { type: "button", class: "close", "aria-label": "닫기", title: "닫기 (Esc)", text: "✕" });
+    const closeButton = el("button", { type: "button", class: "close", "aria-label": t("close"), title: t("closeEsc"), text: "✕" });
     closeButton.addEventListener("click", close);
 
     const form = el("form", { class: "ask" }, ui.question, ui.ask);
@@ -125,7 +126,7 @@
     }
     ui.panel = el(
       "aside",
-      { class: "panel", tabindex: "-1", "aria-label": "글 요약 · 분석" },
+      { class: "panel", tabindex: "-1", "aria-label": t("panelLabel") },
       el("header", {}, tabs, ui.model, closeButton),
       ui.scroll,
       el("footer", {}, form, el("div", { class: "tools" }, ui.copy, ui.again)),
@@ -221,13 +222,14 @@
     try {
       port = chrome.runtime.connect({ name: "dualtr:read" });
     } catch {
-      finish("error", "확장 프로그램이 새로고침됐습니다. 이 페이지를 새로고침해 주세요.");
+      finish("error", t("errReloaded"));
       return;
     }
     ports[target] = port;
     entry.stop = () => finish(entry.content ? "done" : "stopped");
     port.onMessage.addListener((message) => {
       if (message.type === "model") {
+        entry.language = message.language;
         if (ui) ui.model.textContent = message.model;
       } else if (message.type === "delta") {
         entry.content += message.text;
@@ -238,7 +240,7 @@
         finish("error", message.message);
       }
     });
-    port.onDisconnect.addListener(() => finish("error", "확장 프로그램과 연결이 끊겼습니다. 다시 시도해 주세요."));
+    port.onDisconnect.addListener(() => finish("error", t("errPortClosed")));
     port.postMessage({
       type: "start",
       mode: target,
@@ -321,8 +323,8 @@
       document.execCommand("copy");
       box.remove();
     }
-    ui.copy.textContent = "복사했습니다";
-    setTimeout(() => ui && (ui.copy.textContent = "답 복사"), 1500);
+    ui.copy.textContent = t("copied");
+    setTimeout(() => ui && (ui.copy.textContent = t("copy")), 1500);
   }
 
   // ---------- 그리기 ----------
@@ -364,19 +366,19 @@
     if (!article) {
       ui.title.textContent = document.title;
       ui.meta.textContent = "";
-      ui.thread.append(el("p", { class: "status", text: "본문을 읽는 중…" }));
+      ui.thread.append(el("p", { class: "status", text: t("reading") }));
     } else if (article.missing) {
       ui.title.textContent = document.title;
       ui.meta.textContent = "";
       ui.thread.append(
-        el("p", { class: "empty", text: "이 페이지에서 요약할 본문을 찾지 못했습니다." }),
-        el("p", { class: "hint", text: "글 목록이나 검색 결과가 아니라 글 하나를 연 화면에서 다시 열어 보세요." }),
+        el("p", { class: "empty", text: t("noArticle") }),
+        el("p", { class: "hint", text: t("noArticleHint") }),
       );
     } else {
       ui.title.textContent = article.title || document.title;
       ui.meta.textContent = article.truncated
-        ? `본문이 길어 앞부분 ${article.chars.toLocaleString()}자만 읽었습니다 (전체 ${article.totalChars.toLocaleString()}자)`
-        : `본문 ${article.chars.toLocaleString()}자`;
+        ? t("metaTruncated", { chars: article.chars.toLocaleString(), total: article.totalChars.toLocaleString() })
+        : t("metaChars", { chars: article.chars.toLocaleString() });
       for (const entry of threads[mode]) ui.thread.append(entryNode(entry));
     }
     ui.scroll.scrollTop = readingAt;
@@ -398,12 +400,13 @@
     if (entry.role === "user") return el("p", { class: "question", text: entry.content });
 
     const node = el("div", { class: "answer", "data-state": entry.state });
+    if (entry.language) node.lang = entry.language; // 언어마다 줄을 꺾는 방식과 글꼴이 다르다 (panel.css)
     if (entry.content && entry.html != null) fill(node, entry.html);
     else if (entry.content && entry.rendered) node.append(el("p", { class: "plain", text: entry.content })); // 바꾸지 못했다
-    else if (entry.state === "streaming") node.append(el("p", { class: "status", text: "쓰는 중…" }));
+    else if (entry.state === "streaming") node.append(el("p", { class: "status", text: t("writing") }));
 
     if (entry.state === "error") {
-      const retryButton = el("button", { type: "button", class: "retry", text: "다시 시도" });
+      const retryButton = el("button", { type: "button", class: "retry", text: t("retry") });
       retryButton.addEventListener("click", retry);
       node.append(el("div", { class: "error", role: "alert" }, el("p", { text: entry.error }), retryButton));
     }
@@ -479,7 +482,7 @@
     const thread = threads[mode];
     const streaming = !!ports[mode];
     const ready = !!article && !article.missing;
-    ui.again.textContent = streaming ? "중지" : article?.missing ? "다시 읽기" : "다시 만들기";
+    ui.again.textContent = streaming ? t("stop") : article?.missing ? t("reread") : t("regenerate");
     ui.again.disabled = !article; // 본문을 읽는 중
     ui.copy.disabled = !thread.some((entry) => entry.role === "assistant" && entry.content);
     ui.question.disabled = !ready;

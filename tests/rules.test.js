@@ -186,3 +186,31 @@ test("번역문 색: 본문 글자 색이 여러 가지면 글자가 가장 많�
 test("번역문 색: 글자가 없으면 색을 정하지 않는다", () => {
   assert.equal(pickTextColor([]), "");
 });
+
+// ---------- 번역할 언어가 한국어가 아닐 때 ----------
+
+const to = (targetLanguage) => ({ ...RULES, targetLanguage });
+const JAPANESE = "今日は天気がいいですね。散歩に行きましょう。";
+const CHINESE = "今天天气很好，我们去公园散步吧。";
+const ENGLISH = "The service worker is the extension's event handler.";
+
+test("일본어로 번역할 때: 일본어 글은 건너뛰고, 중국어·영어·한국어 글은 번역한다", () => {
+  assert.equal(shouldTranslateText(JAPANESE, { isHeading: false }, to("ja")), false);
+  assert.equal(shouldTranslateText(CHINESE, { isHeading: false }, to("ja")), true); // 가나가 없으면 일본어가 아니다
+  assert.equal(shouldTranslateText(ENGLISH, { isHeading: false }, to("ja")), true);
+  assert.equal(shouldTranslateText("오늘 서울의 날씨는 맑고 기온은 영하 2도입니다.", { isHeading: false }, to("ja")), true);
+});
+
+test("중국어로 번역할 때: 중국어 글은 건너뛰고, 일본어 글은 번역한다 (간체·번체 모두)", () => {
+  for (const code of ["zh-CN", "zh-TW"]) {
+    assert.equal(shouldTranslateText(CHINESE, { isHeading: false }, to(code)), false, code);
+    assert.equal(shouldTranslateText(JAPANESE, { isHeading: false }, to(code)), true, code); // 가나가 있으면 중국어가 아니다
+    assert.equal(shouldTranslateText(ENGLISH, { isHeading: false }, to(code)), true, code);
+  }
+});
+
+test("영어처럼 글자만으로 가릴 수 없는 언어는 모두 보낸다 (같은 글이 돌아오면 붙이지 않는다)", () => {
+  assert.equal(shouldTranslateText(ENGLISH, { isHeading: false }, to("en")), true);
+  assert.equal(shouldTranslateText("Le service worker est le gestionnaire d'événements.", { isHeading: false }, to("en")), true);
+  assert.equal(shouldTranslateText(JAPANESE, { isHeading: false }, to("fr")), true);
+});

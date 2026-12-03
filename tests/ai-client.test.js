@@ -186,14 +186,14 @@ test("한 번 끊겼다가 재시도에 성공하면 정상 결과", async () =>
 
 test("4xx 응답은 재시도하지 않고 HTTP_ERROR", async () => {
   const bad = () =>
-    new Response(JSON.stringify({ error: { message: "model not found" } }), {
-      status: 404,
+    new Response(JSON.stringify({ error: { message: "max_tokens is too large" } }), {
+      status: 400,
       headers: { "content-type": "application/json" },
     });
   const { fetch, calls } = fakeFetch(bad);
   await assert.rejects(
     translateTexts(["Hello."], CONFIG, { fetch }),
-    (err) => err.code === "HTTP_ERROR" && /404/.test(err.message),
+    (err) => err.code === "HTTP_ERROR" && /400/.test(err.message) && /max_tokens is too large/.test(err.message),
   );
   assert.equal(calls.length, 1);
 });
@@ -211,4 +211,51 @@ test("시간 제한을 넘기면 TIMEOUT", async () => {
 test("번역문이 비어 있으면 BAD_RESPONSE", async () => {
   const { fetch } = fakeFetch(jsonReply("   "));
   await assert.rejects(translateTexts(["Hello."], CONFIG, { fetch }), (err) => err.code === "BAD_RESPONSE");
+});
+
+// ---------- 오류 문구: 무엇을 하면 되는지 알려 준다 ----------
+
+const errorReply = (status, body = "") => () => new Response(body, { status, headers: { "content-type": "application/json" } });
+const failure = async (responder) => {
+  const { fetch } = fakeFetch(responder);
+  try {
+    await translateTexts(["Hello."], { ...CONFIG, service: { ...CONFIG.service, retry: 0 } }, { fetch });
+  } catch (err) {
+    return err;
+  }
+  throw new Error("오류가 나야 한다");
+};
+
+test("서버에 닿지 않으면 어느 주소인지 알려 준다", async () => {
+  const err = await failure(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  assert.equal(err.code, "NETWORK_ERROR");
+  assert.match(err.message, /http:\/\/vllm\.test\/v1\/chat\/completions/);
+});
+
+test("401 은 API 키 문제라고 알려 준다", async () => {
+  const err = await failure(errorReply(401, JSON.stringify({ error: { message: "Incorrect API key provided" } })));
+  assert.equal(err.code, "UNAUTHORIZED");
+  assert.match(err.message, /API key/i);
+  assert.match(err.message, /Incorrect API key provided/);
+});
+
+test("404 는 모델 이름을 확인하라고 알려 준다", async () => {
+  const err = await failure(errorReply(404, JSON.stringify({ error: { message: 'model "qwen-test" not found' } })));
+  assert.equal(err.code, "NOT_FOUND");
+  assert.match(err.message, /\(qwen-test\)/);
+});
+
+test("내용 없는 403 은 서버가 확장의 요청을 막은 것이다 (Ollama 의 출처 검사)", async () => {
+  const err = await failure(errorReply(403));
+  assert.equal(err.code, "ORIGIN_BLOCKED");
+  assert.match(err.message, /OLLAMA_ORIGINS/);
+});
+
+test("이유가 적힌 403 은 그 이유를 그대로 보여 준다", async () => {
+  const err = await failure(errorReply(403, JSON.stringify({ error: { message: "Country not supported" } })));
+  assert.equal(err.code, "HTTP_ERROR");
+  assert.match(err.message, /Country not supported/);
+  assert.doesNotMatch(err.message, /OLLAMA_ORIGINS/);
 });

@@ -1,5 +1,9 @@
 // 아이콘을 누르면 뜨는 화면: 이 탭의 번역을 켜고 끄고, 번역에 쓸 모델을 고른다.
 import { fetchModels, loadSettings, saveSettings } from "../lib/settings.js";
+import "../content/i18n.js"; // 화면 문구
+
+const { t, localize } = globalThis.__dualtrI18n;
+localize(document);
 
 const toggleButton = document.querySelector("#toggle");
 const note = document.querySelector("#note");
@@ -33,11 +37,9 @@ settings.servers.forEach(renderServer);
 function showState(state) {
   toggleButton.disabled = !state.available;
   toggleButton.classList.toggle("on", state.active);
-  toggleButton.textContent = state.active ? "이 탭 번역 끄기" : "이 탭 번역 켜기";
+  toggleButton.textContent = state.active ? t("toggleOff") : t("toggleOn");
   note.hidden = state.available && !state.paused;
-  note.textContent = !state.available
-    ? "이 페이지에서는 번역을 쓸 수 없습니다."
-    : "번역 서버 오류로 멈춰 있습니다. 다른 모델을 고르면 이어서 번역합니다.";
+  note.textContent = !state.available ? t("popupUnavailable") : t("popupPaused");
 }
 
 // 서버 하나: 이름 + 연결 상태 + 모델 목록. 적어 둔 모델을 먼저 보여 주고, 서버가 답하면 목록을 채운다.
@@ -52,7 +54,7 @@ function renderServer(server) {
   name.textContent = server.name;
   const status = document.createElement("span");
   status.className = "status";
-  status.textContent = "확인 중…";
+  status.textContent = t("checking");
   header.append(name, status);
 
   const models = document.createElement("div");
@@ -69,12 +71,12 @@ function renderServer(server) {
 
   fetchModels(server).then(
     (listed) => {
-      status.textContent = "연결됨";
+      status.textContent = t("connected");
       status.classList.add("ok");
       renderModels(models, server, [...new Set([...known, ...listed])]);
     },
     () => {
-      status.textContent = "연결 안 됨";
+      status.textContent = t("notConnected");
       status.classList.add("bad");
     },
   );
@@ -85,7 +87,7 @@ function renderModels(container, server, models) {
   if (models.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = "서버가 켜지면 모델 목록이 보입니다.";
+    empty.textContent = t("modelsWhenUp");
     container.append(empty);
     return;
   }

@@ -4,11 +4,56 @@ main {
   padding: 28px 20px 48px;
 }
 h1 {
-  margin: 0 0 6px;
+  margin: 28px 0 6px;
   font-size: 20px;
 }
+main > h1:first-of-type,
+.welcome h1 {
+  margin-top: 0;
+}
+h2 {
+  margin: 18px 0 8px;
+}
+
+/* 처음 설치했을 때의 안내 */
+.welcome {
+  border-left: 3px solid var(--accent);
+  background: var(--panel);
+  border-radius: 0 10px 10px 0;
+  padding: 16px 18px;
+  margin-bottom: 28px;
+}
+.welcome ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.welcome li + li {
+  margin-top: 4px;
+}
+
+select {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 6px 8px;
+  min-width: 200px;
+}
+
+/* 서버 추가: 흔히 쓰는 서버 */
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.presets .running {
+  color: var(--ok);
+  font-size: 12px;
+}
 .lead {
-  margin: 0 0 20px;
+  margin: 0 0 12px;
   color: var(--muted);
 }
 code {
@@ -55,4 +100,14 @@ code {
 }
 .spacer {
   flex: 1;
+}
+
+/* 연결 확인의 안내가 길어도 단추는 한 줄을 지킨다 */
+.row button,
+.actions button {
+  flex: none;
+  white-space: nowrap;
+}
+.row .status {
+  min-width: 0;
 }

@@ -220,6 +220,8 @@ try {
     task: (() => { const box = root.querySelector('.answer li input'); return box ? box.type + ':' + box.checked + ':' + box.disabled : null; })(),
     attributes: [...root.querySelectorAll('.answer *')].flatMap((e) => e.getAttributeNames()).filter((n, i, all) => all.indexOf(n) === i).sort(),
   })`);
+  const answerStyle = await r.q("(() => { const a = root.querySelector('.answer'); return a.lang + '|' + getComputedStyle(a).wordBreak; })()");
+  check("한국어 답은 낱말 가운데서 줄이 꺾이지 않는다", answerStyle === "ko|keep-all", answerStyle);
   check("제목이 제목으로 그려진다", JSON.stringify(drawn.headings) === JSON.stringify(["한 줄 요약", "핵심"]), JSON.stringify(drawn.headings));
   check("굵은 글씨·코드·안쪽 목록·코드 블록이 그려진다", drawn.strong === "서비스 워커" && drawn.inlineCode === "이벤트" && drawn.nested === "안쪽 항목" && drawn.pre === "const a = 1;", JSON.stringify(drawn));
   check("링크는 새 탭으로 열리고, http 가 아닌 주소는 링크가 되지 않는다", drawn.links.length === 1 && drawn.links[0] === "https://example.com/doc|_blank|noopener noreferrer", JSON.stringify(drawn.links));

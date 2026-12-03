@@ -69,7 +69,8 @@ class Cdp {
   }
 }
 
-export async function launch({ initialUrl = "about:blank", extensionDir = EXTENSION_DIR } = {}) {
+// lang: 브라우저 화면 언어 ("en-US" 등). 주지 않으면 이 PC 의 언어.
+export async function launch({ initialUrl = "about:blank", extensionDir = EXTENSION_DIR, lang } = {}) {
   const browserPath = BROWSERS.find((p) => existsSync(p));
   if (!browserPath) throw new Error("브라우저 실행 파일을 찾지 못했습니다. BROWSER 환경변수로 지정하세요.");
 
@@ -87,6 +88,7 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
       "--no-first-run",
       "--no-default-browser-check",
       "--window-size=1280,1600",
+      ...(lang ? [`--lang=${lang}`] : []),
       ...(process.env.HEADED ? [] : ["--headless=new"]),
       initialUrl,
     ],
@@ -109,6 +111,7 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
     // "설치 완료" 탭을 띄우고, 그 탭이 앞으로 나오면서 검사 중인 탭을 가린다 (가려진 탭은 화면을
     // 그리지 않아 번역이 시작되지 않는다). → 우리가 열지 않은 탭은 바로 닫고, 검사 중인 탭을 다시 앞으로.
     const ours = new Set(); // 우리가 연 탭
+    const strays = []; // 우리가 열지 않은 탭의 주소 (확장이 스스로 연 설정 화면 등)
     let creating = 0; // 탭을 여는 중 (id 를 아직 모른다)
     let currentSession = null;
     cdp.on(async (msg) => {
@@ -117,6 +120,7 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
       if (type !== "page") return;
       while (creating > 0) await sleep(50); // 우리가 방금 연 탭인지 알 수 있을 때까지
       if (ours.has(targetId)) return;
+      strays.push(msg.params.targetInfo.url);
       cdp
         .send("Target.closeTarget", { targetId })
         .then(() => currentSession && cdp.send("Page.bringToFront", {}, currentSession))
@@ -217,8 +221,9 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
       cdp.evaluate(worker, `chrome.tabs.query({ url: ${JSON.stringify(urlPrefix)} + "*" }).then(([tab]) => tab?.id)`);
     const badge = (tabId) => cdp.evaluate(worker, `chrome.action.getBadgeText({ tabId: ${tabId} })`);
     const popupUrl = (tabId) => `chrome-extension://${extensionId}/popup/popup.html?tabId=${tabId}`;
+    const extensionUrl = (path) => `chrome-extension://${extensionId}/${path}`;
 
-    return { cdp, product, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, badge, close };
+    return { cdp, product, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, extensionUrl, strays, badge, close };
   } catch (err) {
     await close();
     throw err;

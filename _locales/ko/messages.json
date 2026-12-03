@@ -1,0 +1,8 @@
+{
+  "extName": { "message": "Dual Translate — 원문 아래 번역" },
+  "extDescription": { "message": "원문 아래 줄에 번역문을 붙이고, 지금 보는 글을 요약·분석합니다. 모델은 내가 고른 서버(Ollama, vLLM, OpenAI 호환 API)." },
+  "actionTitle": { "message": "번역 켜기 / 끄기 · 모델 선택" },
+  "cmdToggle": { "message": "이 탭의 번역 켜기 / 끄기" },
+  "cmdSummarize": { "message": "지금 보는 글 요약 (읽기 패널 열기)" },
+  "cmdAnalyze": { "message": "지금 보는 글 분석 (읽기 패널 열기)" }
+}

@@ -6,12 +6,15 @@ import { CONFIG } from "./lib/config.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { renderMarkdown } from "./lib/render.js";
 import { buildReadMessages } from "./lib/prompts.js";
-import { loadSettings, resolveService } from "./lib/settings.js";
+import { loadSettings, resolveService, targetLanguageOf } from "./lib/settings.js";
+import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
 
 const { pickFrame } = globalThis.__dualtrArticle;
+const { t } = globalThis.__dualtrI18n;
 
 const CONTENT_FILES = [
+  "content/i18n.js",
   "content/rules.js",
   "content/rich.js",
   "content/article.js",
@@ -32,12 +35,14 @@ chrome.commands.onCommand.addListener((command, tab) => {
   else if (command === "analyze-page") openReader(tab.id, "analysis");
 });
 
-// 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: "dualtr-summary", title: "이 글 요약", contexts: ["page", "selection", "link"] });
-    chrome.contextMenus.create({ id: "dualtr-analysis", title: "이 글 분석", contexts: ["page", "selection", "link"] });
+    chrome.contextMenus.create({ id: "dualtr-summary", title: t("actSummary"), contexts: ["page", "selection", "link"] });
+    chrome.contextMenus.create({ id: "dualtr-analysis", title: t("actAnalysis"), contexts: ["page", "selection", "link"] });
   });
+  // 처음 설치했을 때: 모델 서버를 정해야 쓸 수 있으므로 설정 화면을 안내와 함께 연다.
+  if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("options/options.html?welcome=1") });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab?.id && READ_MENUS[info.menuItemId]) openReader(tab.id, READ_MENUS[info.menuItemId]);
@@ -135,33 +140,35 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (request) => {
     if (request?.type !== "start") return;
     try {
-      const service = { ...resolveService(await loadSettings()), requestTimeoutMs: CONFIG.reader.requestTimeoutMs };
-      post({ type: "model", model: service.model });
-      const content = await chat(buildReadMessages(request, CONFIG.targetLanguage.name), service, {
+      const settings = await loadSettings();
+      const service = { ...resolveService(settings), requestTimeoutMs: CONFIG.reader.requestTimeoutMs };
+      const language = targetLanguageOf(settings);
+      post({ type: "model", model: service.model, language: language.code }); // 답을 어느 언어로 쓰는지도 알려 준다 (줄바꿈·글꼴)
+      const content = await chat(buildReadMessages(request, language.name), service, {
         signal: controller.signal,
         onDelta: (text) => post({ type: "delta", text }),
       });
       if (content.trim()) post({ type: "done" });
-      else post({ type: "error", code: "BAD_RESPONSE", message: "모델이 빈 답을 돌려주었습니다." });
+      else post({ type: "error", code: "BAD_RESPONSE", message: t("errEmptyAnswer") });
     } catch (err) {
       post({ type: "error", code: err.code || "UNKNOWN", message: err.message || String(err) });
     }
   });
 });
 
-// 팝업에서 고른 서버·모델로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
+// 팝업에서 고른 서버·모델, 설정 화면에서 고른 언어로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
 async function translate(texts) {
-  const service = resolveService(await loadSettings());
-  return translateTexts(texts, { service, targetLanguage: CONFIG.targetLanguage });
+  const settings = await loadSettings();
+  return translateTexts(texts, { service: resolveService(settings), targetLanguage: targetLanguageOf(settings) });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const tabId = sender.tab?.id;
   switch (message?.type) {
     case "dualtr:getConfig":
-      Promise.all([cssText, panelCssText]).then(([css, panelCss]) =>
+      Promise.all([cssText, panelCssText, loadSettings()]).then(([css, panelCss, settings]) =>
         sendResponse({
-          targetLanguage: CONFIG.targetLanguage,
+          targetLanguage: targetLanguageOf(settings),
           batch: CONFIG.batch,
           rules: CONFIG.rules,
           reader: CONFIG.reader,

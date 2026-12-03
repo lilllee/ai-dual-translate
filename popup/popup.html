@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>Dual Translate</title>
@@ -11,16 +11,16 @@
     <p id="note" class="note" hidden></p>
 
     <div class="reader">
-      <button id="summary" type="button">이 글 요약</button>
-      <button id="analysis" type="button">이 글 분석</button>
+      <button id="summary" type="button" data-i18n="actSummary"></button>
+      <button id="analysis" type="button" data-i18n="actAnalysis"></button>
     </div>
 
-    <h2>모델</h2>
+    <h2 data-i18n="modelHeading"></h2>
     <div id="servers"></div>
 
     <footer>
-      <button id="settings" type="button" class="link">서버 설정</button>
-      <span class="hint">Alt+A 번역 · Alt+S 요약</span>
+      <button id="settings" type="button" class="link" data-i18n="serverSettings"></button>
+      <span class="hint" data-i18n="shortcutHint"></span>
     </footer>
 
     <script type="module" src="popup.js"></script>

@@ -6,6 +6,7 @@
 
   const { shouldTranslateText, isNavLike, groupBlocks, isSameText, pickTextColor } = globalThis.__dualtrRules;
   const { parseTagged, stripTags } = globalThis.__dualtrRich;
+  const { t } = globalThis.__dualtrI18n;
   const IS_TOP = window === window.top;
 
   // 블록 상태: pending(화면에 들어오길 기다림) → loading → done | failed, 또는 skipped(번역 대상 아님)
@@ -572,7 +573,7 @@
     } catch {
       reply = {
         ok: false,
-        error: { code: "EXTENSION_ERROR", message: "확장 프로그램과 연결이 끊겼습니다. 페이지를 새로고침해 주세요." },
+        error: { code: "EXTENSION_ERROR", message: t("errDisconnected") },
       };
     }
     if (startedIn !== generation) return; // 그 사이에 꺼졌다
@@ -591,7 +592,7 @@
         intersection.observe(item.block);
       });
     } else {
-      fail(group, reply?.error ?? { code: "UNKNOWN", message: "알 수 없는 오류로 번역하지 못했습니다." });
+      fail(group, reply?.error ?? { code: "UNKNOWN", message: t("errUnknown") });
     }
   }
 
@@ -646,7 +647,7 @@
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "dualtr-retry";
-    retry.textContent = "다시 시도";
+    retry.textContent = t("retry");
     retry.addEventListener("click", () => {
       resume();
       chrome.runtime.sendMessage({ type: "dualtr:retry" }).catch(() => {}); // 다른 프레임에도 알린다
@@ -656,7 +657,7 @@
     close.type = "button";
     close.className = "dualtr-close";
     close.textContent = "✕";
-    close.setAttribute("aria-label", "닫기");
+    close.setAttribute("aria-label", t("close"));
     close.addEventListener("click", removeToast);
 
     toast.append(text, retry, close);

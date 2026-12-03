@@ -4,19 +4,33 @@
   const LETTER = /\p{L}/gu;
   const WORD_CHAR = /[\p{L}\p{N}]/gu;
   const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
-  // 목표 언어별 고유 문자. 여기에 없는 언어는 "이미 번역된 글" 판정을 하지 않는다.
-  const TARGET_SCRIPT = {
-    ko: /\p{Script=Hangul}/gu,
-  };
+  const HANGUL = /\p{Script=Hangul}/gu;
+  const HAN = /\p{Script=Han}/gu;
+  const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 
   const count = (text, regex) => (text.match(regex) || []).length;
+
+  // 이미 번역할 언어로 쓰인 글인가. 글자 종류로 가릴 수 있는 언어만 판정한다 (한국어·일본어·중국어).
+  // 영어·프랑스어처럼 같은 글자를 쓰는 언어는 가릴 수 없어 모두 보낸다: 모델이 같은 글을 돌려주면 붙이지 않는다 (isSameText).
+  function isTargetLanguage(text, letters, rules) {
+    const share = (regex) => count(text, regex) / letters > rules.targetScriptRatio;
+    switch (String(rules.targetLanguage ?? "").split("-")[0]) {
+      case "ko":
+        return share(HANGUL);
+      case "ja": // 한자만 있으면 중국어일 수 있다 → 가나가 있어야 일본어
+        return count(text, KANA) > 0 && share(CJK);
+      case "zh": // 가나가 섞였으면 일본어
+        return count(text, KANA) === 0 && share(HAN);
+      default:
+        return false;
+    }
+  }
 
   function shouldTranslateText(text, { isHeading }, rules) {
     const letters = count(text, LETTER);
     if (letters === 0) return false;
 
-    const targetScript = TARGET_SCRIPT[rules.targetLanguage];
-    if (targetScript && count(text, targetScript) / letters > rules.targetScriptRatio) return false;
+    if (isTargetLanguage(text, letters, rules)) return false;
 
     return isHeading || isSentenceLength(text, rules);
   }

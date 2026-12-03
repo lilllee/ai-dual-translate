@@ -1,6 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, defaultsFrom, endpoints, fetchModels, normalizeSettings, resolveService } from "../lib/settings.js";
+import {
+  DEFAULT_SETTINGS,
+  defaultTargetLanguage,
+  defaultsFrom,
+  endpoints,
+  fetchModels,
+  normalizeSettings,
+  probeChat,
+  resolveService,
+  targetLanguageOf,
+} from "../lib/settings.js";
+import { CONFIG } from "../lib/config.js";
 
 const REQUEST = { requestTimeoutMs: 1000, retry: 1, retryDelayMs: 0 };
 const server = (over = {}) => ({
@@ -43,10 +54,10 @@ test("/v1 이 아닌 경로(예: /api/v3)는 그대로 쓴다", () => {
 
 // ---------- 저장된 설정 정리 ----------
 
-test("저장된 설정이 없으면 기본값: 로컬 LLM 과 구독 프록시가 목록에 있고, 모델은 아직 고르지 않았다", () => {
+test("저장된 설정이 없으면 기본값: Ollama 와 구독 프록시가 목록에 있고, 모델은 아직 고르지 않았다", () => {
   const settings = normalizeSettings(undefined);
   assert.deepEqual(settings, DEFAULT_SETTINGS);
-  assert.deepEqual(settings.servers.map((s) => s.baseUrl), ["http://127.0.0.1:8000/v1", "http://127.0.0.1:8317/v1"]);
+  assert.deepEqual(settings.servers.map((s) => s.baseUrl), ["http://127.0.0.1:11434/v1", "http://127.0.0.1:8317/v1"]);
   assert.deepEqual(settings.selected, { serverId: settings.servers[0].id, model: "" });
 });
 
@@ -163,4 +174,72 @@ test("모델 목록이 아닌 응답(HTML, 오류)은 오류", async () => {
   const denied = async () => new Response(JSON.stringify({ error: { message: "invalid api key" } }), { status: 401 });
   await assert.rejects(fetchModels(server(), { fetch: html }));
   await assert.rejects(fetchModels(server(), { fetch: denied }), /401/);
+});
+
+// ---------- 서버 프리셋 (설정 화면의 "서버 추가") ----------
+
+test("프리셋은 저마다 쓸 수 있는 서버 하나가 된다", () => {
+  assert.deepEqual(CONFIG.presets.map((p) => p.id), ["ollama", "lmstudio", "vllm", "openai", "openrouter"]);
+  for (const preset of CONFIG.presets) {
+    const { servers } = normalizeSettings({ servers: [{ ...preset, apiKey: "" }] });
+    assert.equal(servers.length, 1, preset.id);
+    assert.equal(servers[0].name, preset.name);
+    assert.ok(endpoints(servers[0].baseUrl).chat.endsWith("/chat/completions"), preset.id);
+  }
+});
+
+test("내 컴퓨터의 서버는 키 없이, 바깥 API 는 키가 있어야 쓴다고 표시한다", () => {
+  for (const preset of CONFIG.presets) {
+    const local = new URL(preset.baseUrl).hostname === "127.0.0.1";
+    assert.equal(!!preset.needsKey, !local, preset.id);
+  }
+});
+
+// ---------- 번역할 언어 ----------
+
+test("번역할 언어의 처음 값은 브라우저 언어를 따른다. 목록에 없으면 영어", () => {
+  assert.equal(defaultTargetLanguage("ko"), "ko");
+  assert.equal(defaultTargetLanguage("ko-KR"), "ko");
+  assert.equal(defaultTargetLanguage("ja"), "ja");
+  assert.equal(defaultTargetLanguage("en-GB"), "en");
+  assert.equal(defaultTargetLanguage("zh-CN"), "zh-CN");
+  assert.equal(defaultTargetLanguage("zh"), "zh-CN");
+  assert.equal(defaultTargetLanguage("zh-TW"), "zh-TW");
+  assert.equal(defaultTargetLanguage("zh-HK"), "zh-TW");
+  assert.equal(defaultTargetLanguage("sw"), "en");
+  assert.equal(defaultTargetLanguage(undefined), "en");
+});
+
+test("고른 언어를 저장하고, 목록에 없는 값은 기본값으로 되돌린다", () => {
+  assert.equal(normalizeSettings({ servers: [server()], targetLanguage: "ja" }).targetLanguage, "ja");
+  assert.equal(normalizeSettings({ servers: [server()], targetLanguage: "xx" }).targetLanguage, DEFAULT_SETTINGS.targetLanguage);
+  assert.equal(normalizeSettings({ servers: [server()] }, { ...DEFAULT_SETTINGS, targetLanguage: "ko" }).targetLanguage, "ko");
+});
+
+test("프롬프트에는 언어의 영어 이름을 쓴다", () => {
+  assert.deepEqual(targetLanguageOf({ targetLanguage: "ko" }), { code: "ko", name: "Korean" });
+  assert.deepEqual(targetLanguageOf({ targetLanguage: "zh-TW" }), { code: "zh-TW", name: "Traditional Chinese" });
+});
+
+// ---------- 연결 확인: 모델 목록(GET)은 주면서 요청(POST)은 막는 서버가 있다 (Ollama 의 출처 검사) ----------
+
+const statusFetch = (status, body = "", calls = []) => async (url, init) => {
+  calls.push({ url, init });
+  return new Response(body, { status });
+};
+
+test("요청을 받아 주는 서버면 통과 (빈 요청이라 400 이 정상이다)", async () => {
+  const calls = [];
+  await probeChat(server(), { fetch: statusFetch(400, JSON.stringify({ error: { message: "model is required" } }), calls) });
+  assert.equal(calls[0].url, "http://127.0.0.1:8317/v1/chat/completions");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers.Authorization, "Bearer my-key");
+});
+
+test("내용 없는 403 은 확장의 요청을 막은 것이다 → ORIGIN_BLOCKED", async () => {
+  await assert.rejects(probeChat(server(), { fetch: statusFetch(403) }), (err) => err.code === "ORIGIN_BLOCKED");
+});
+
+test("401 은 키 문제다 → UNAUTHORIZED", async () => {
+  await assert.rejects(probeChat(server(), { fetch: statusFetch(401, "{}") }), (err) => err.code === "UNAUTHORIZED");
 });

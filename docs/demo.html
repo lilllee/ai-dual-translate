@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Why your extension forgets everything</title>
+    <!-- README 의 스크린샷을 찍는 데 쓰는 글 (tests/e2e/demo-shot.mjs). 직접 열어 확장을 시험해 봐도 된다. -->
+    <style>
+      body {
+        margin: 0;
+        background: #fbfaf7;
+        color: #1d1d1b;
+        font: 18px/1.65 Georgia, "Times New Roman", serif;
+      }
+      header.site {
+        display: flex;
+        gap: 22px;
+        align-items: baseline;
+        padding: 14px 40px;
+        border-bottom: 1px solid #e4e0d6;
+        font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+      }
+      header.site strong {
+        font-size: 16px;
+        margin-right: auto;
+      }
+      header.site a {
+        color: #5c5a52;
+        text-decoration: none;
+      }
+      main {
+        max-width: 660px;
+        margin: 0 auto;
+        padding: 44px 40px 120px;
+      }
+      h1 {
+        font-size: 38px;
+        line-height: 1.15;
+        margin: 0 0 10px;
+        letter-spacing: -0.01em;
+      }
+      .byline {
+        font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+        color: #7a776c;
+        margin: 0 0 30px;
+      }
+      h2 {
+        font-size: 24px;
+        margin: 38px 0 8px;
+      }
+      p,
+      li {
+        margin: 0 0 16px;
+      }
+      a {
+        color: #1a56a6;
+      }
+      code {
+        font: 15px/1.4 Consolas, monospace;
+        background: #efece4;
+        padding: 1px 5px;
+        border-radius: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site">
+      <strong>Field Notes</strong>
+      <nav><a href="#">Archive</a></nav>
+      <nav><a href="#">About</a></nav>
+      <nav><a href="#">RSS</a></nav>
+    </header>
+    <main>
+      <article>
+        <h1>Why your extension forgets everything</h1>
+        <p class="byline">A short guide to service workers</p>
+
+        <p>
+          The service worker is the extension's <a href="#">event handler</a>. The browser starts it when an event arrives and
+          shuts it down again once it has been idle for about thirty seconds.
+        </p>
+        <p>
+          That single rule explains most of the surprises people run into. A variable you set while handling one message is
+          <strong>gone</strong> by the time the next message arrives, because the worker that held it no longer exists.
+        </p>
+
+        <h2>Keep state somewhere that survives</h2>
+        <p>
+          Anything you need later has to be written down. The <code>storage</code> API is the usual place: it is asynchronous,
+          it survives restarts, and every part of the extension can read it.
+        </p>
+        <ul>
+          <li>Read your settings at the start of each handler instead of caching them in a global.</li>
+          <li>Register every listener at the top level of the script, so a freshly started worker can still receive the event that woke it.</li>
+          <li>Treat timers as hints. A worker that has been stopped will not fire them.</li>
+        </ul>
+
+        <h2>Long requests need a heartbeat</h2>
+        <p>
+          A request to a slow server is the hardest case. If the reply has not begun within thirty seconds, the browser may stop
+          the worker in the middle of the call. Streaming the reply, or keeping a message port open and sending a small ping
+          over it, keeps the worker alive until the answer is complete.
+        </p>
+        <p>
+          None of this is difficult once you expect it. The mistake is to write the worker as if it were a page that stays open,
+          and then to wonder why it works on your desk and fails for everyone else.
+        </p>
+      </article>
+    </main>
+  </body>
+</html>
