@@ -218,14 +218,56 @@ header {
 .answer li::marker {
   color: var(--muted);
 }
-.answer li[data-depth="1"] {
-  margin-left: 1.2em;
+.answer li > ul,
+.answer li > ol {
+  margin: 0.3em 0 0;
 }
-.answer li[data-depth="2"] {
-  margin-left: 2.4em;
+.answer li > p {
+  margin: 0 0 0.3em;
 }
-.answer li[data-depth="3"] {
-  margin-left: 3.6em;
+/* 체크 목록: 점 대신 체크 상자를 점 자리에 둔다 (둘째 줄부터도 글머리에 맞춰 선다) */
+.answer li:has(> input[type="checkbox"]) {
+  position: relative;
+  list-style: none;
+}
+.answer li > input[type="checkbox"] {
+  position: absolute;
+  left: -1.4em;
+  top: 0.42em;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.answer del {
+  color: var(--muted);
+}
+.answer .plain {
+  white-space: pre-wrap;
+}
+.answer .table {
+  margin: 0 0 0.8em;
+  overflow-x: auto;
+}
+.answer table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.55;
+  word-break: normal;
+}
+.answer th,
+.answer td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.answer th {
+  border-bottom-color: var(--muted);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.answer blockquote > :last-child {
+  margin-bottom: 0;
 }
 .answer strong {
   font-weight: 650;

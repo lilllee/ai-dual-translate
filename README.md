@@ -63,11 +63,12 @@ content/rules.js     무엇을 번역할지
 content/rich.js      링크·강조 보존
 content/article.js   본문 뽑기 (요약·분석용)
 content/panel.js     요약·분석 패널
-content/markdown.js  답 그리기
 lib/ai-client.js     chat/completions 호출
 lib/prompts.js       프롬프트
+lib/render.js        답(Markdown) → HTML
 lib/settings.js      서버 목록, 모델 선택
 popup/  options/     화면
+vendor/words/        @pierre/words 코어 (Markdown 변환기, WASM)
 ```
 
 ## 테스트

@@ -5,7 +5,6 @@
   if (globalThis.__dualtrPanelLoaded || window !== window.top) return;
   globalThis.__dualtrPanelLoaded = true;
 
-  const { parseMarkdown } = globalThis.__dualtrMarkdown;
   const MODES = { summary: "요약", analysis: "분석" };
 
   let config = null;
@@ -159,7 +158,8 @@
 
   function fitQuestion() {
     ui.question.style.height = "auto";
-    ui.question.style.height = `${Math.min(ui.question.scrollHeight, 120)}px`;
+    const border = ui.question.offsetHeight - ui.question.clientHeight; // 높이는 테두리까지 포함한 값이다
+    ui.question.style.height = `${Math.min(ui.question.scrollHeight + border, 120)}px`;
   }
 
   // ---------- 모드 고르기, 본문 읽기 ----------
@@ -210,7 +210,10 @@
       if (ports[target] === port) ports[target] = null;
       clearInterval(heartbeat);
       port?.disconnect();
-      if (target === mode) draw();
+      // 다 쓴 글로 한 번 더 바꾼 뒤에 그린다 (쓰는 중에는 닫히지 않은 강조를 닫아서 보여 줬다).
+      const redraw = () => target === mode && draw();
+      if (entry.content) renderEntry(entry).then(redraw);
+      else redraw();
     };
 
     let port = null;
@@ -327,10 +330,30 @@
   function queueDraw() {
     if (drawQueued) return;
     drawQueued = true;
-    requestAnimationFrame(() => {
+    requestAnimationFrame(async () => {
       drawQueued = false;
-      if (host) drawLast();
+      const entry = threads[mode].at(-1);
+      if (!host || entry?.role !== "assistant") return;
+      await renderEntry(entry);
+      if (host && threads[mode].at(-1) === entry) drawLast(); // 그 사이에 탭을 바꾸거나 새로 물었으면 그리지 않는다
     });
+  }
+
+  // 답(Markdown)을 HTML 로 바꿔 entry.html 에 둔다. 변환은 백그라운드가 한다: 웹 페이지 안에서는 그 페이지의
+  // 보안 정책이 변환기(WebAssembly)를 막는 곳이 있다. 바꾸는 사이에 글이 더 왔으면 한 번 더 바꾼다.
+  function renderEntry(entry) {
+    const streaming = () => entry.state === "streaming";
+    entry.rendering ??= (async () => {
+      do {
+        const source = entry.content;
+        const incomplete = streaming(); // 쓰는 중이면 닫히지 않은 강조·코드를 닫아서 보여 준다
+        const reply = await chrome.runtime.sendMessage({ type: "dualtr:renderMarkdown", source, incomplete }).catch(() => null);
+        entry.html = reply?.html ?? null; // null: 바꾸지 못했다 → 글자 그대로 보여 준다
+        entry.rendered = { source, incomplete };
+      } while (entry.rendered.source !== entry.content || entry.rendered.incomplete !== streaming());
+      entry.rendering = null;
+    })();
+    return entry.rendering;
   }
 
   function draw() {
@@ -375,7 +398,8 @@
     if (entry.role === "user") return el("p", { class: "question", text: entry.content });
 
     const node = el("div", { class: "answer", "data-state": entry.state });
-    if (entry.content) node.append(...parseMarkdown(entry.content).map(blockNode));
+    if (entry.content && entry.html != null) fill(node, entry.html);
+    else if (entry.content && entry.rendered) node.append(el("p", { class: "plain", text: entry.content })); // 바꾸지 못했다
     else if (entry.state === "streaming") node.append(el("p", { class: "status", text: "쓰는 중…" }));
 
     if (entry.state === "error") {
@@ -386,43 +410,70 @@
     return node;
   }
 
-  // 모델이 쓴 글은 글자로만 넣는다 (innerHTML 을 쓰지 않는다).
-  function blockNode(block) {
-    switch (block.type) {
-      case "heading":
-        return el(block.level <= 2 ? "h3" : "h4", {}, ...block.inline.map(inlineNode));
-      case "list": {
-        const list = el(block.ordered ? "ol" : "ul");
-        for (const item of block.items) {
-          list.append(el("li", { "data-depth": String(Math.min(item.depth, 3)) }, ...item.inline.map(inlineNode)));
-        }
-        return list;
+  // ---------- 답의 HTML 을 화면으로 옮기기 ----------
+  // 모델이 쓴 글은 믿을 수 없다 (요약한 글 안에 숨은 지시가 있을 수 있다). 그래서 변환된 HTML 을 그대로
+  // 넣지 않는다: 실행되지 않는 문서로 읽은 뒤, 아래에 적은 요소만 새로 만들고 글자를 옮긴다.
+  // 속성은 여기서 직접 정한 것만 붙는다 (링크 주소, 표 정렬, 체크 상자, 목록 시작 번호).
+
+  // 모델의 "## 제목"이 패널에서 가장 큰 제목이다 → 한 단계씩 낮춰 그린다.
+  const HEADINGS = { h1: "h3", h2: "h3", h3: "h4", h4: "h4", h5: "h4", h6: "h4" };
+  const KEPT = new Set([
+    "p", "ul", "ol", "li", "strong", "b", "em", "i", "del", "s", "code", "pre", "blockquote", "hr", "br",
+    "table", "thead", "tbody", "tr", "th", "td", "sup", "sub",
+  ]);
+  const ALIGNS = new Set(["left", "center", "right"]);
+
+  function fill(node, html) {
+    copy(new DOMParser().parseFromString(html, "text/html").body, node);
+  }
+
+  function copy(from, to) {
+    for (const node of from.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        to.append(node.nodeValue);
+        continue;
       }
-      case "code":
-        return el("pre", {}, el("code", { text: block.text }));
-      case "quote":
-        return el("blockquote", {}, ...block.inline.map(inlineNode));
-      case "rule":
-        return el("hr");
-      default:
-        return el("p", {}, ...block.inline.map(inlineNode));
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      const name = node.localName;
+
+      if (name === "script" || name === "style") continue;
+      if (name === "img") {
+        to.append(node.getAttribute("alt") ?? ""); // 그림은 불러오지 않는다 (읽었다는 사실이 밖으로 나간다)
+        continue;
+      }
+      if (name === "input") {
+        if (node.getAttribute("type") !== "checkbox") continue;
+        const box = el("input", { type: "checkbox", disabled: "" }); // 체크 목록: 보기만 하는 상자
+        box.checked = node.hasAttribute("checked");
+        to.append(box);
+        continue;
+      }
+      if (name === "a") {
+        const href = node.getAttribute("href") ?? "";
+        if (!/^https?:\/\//i.test(href)) {
+          copy(node, to); // javascript: 같은 주소는 링크로 만들지 않고 글자만
+          continue;
+        }
+        const link = el("a", { href, target: "_blank", rel: "noopener noreferrer" });
+        copy(node, link);
+        to.append(link);
+        continue;
+      }
+
+      const tag = HEADINGS[name] ?? (KEPT.has(name) ? name : null);
+      if (!tag) {
+        copy(node, to); // 모르는 요소: 껍데기는 버리고 안의 글만
+        continue;
+      }
+      const child = document.createElement(tag);
+      if (tag === "ol" && Number(node.getAttribute("start")) > 1) child.start = Number(node.getAttribute("start"));
+      if ((tag === "th" || tag === "td") && ALIGNS.has(node.getAttribute("align"))) child.style.textAlign = node.getAttribute("align");
+      copy(node, child);
+      // 넓은 표는 패널 안에서 옆으로 밀어 본다.
+      to.append(tag === "table" ? el("div", { class: "table" }, child) : child);
     }
   }
 
-  function inlineNode(part) {
-    switch (part.type) {
-      case "bold":
-        return el("strong", { text: part.text });
-      case "italic":
-        return el("em", { text: part.text });
-      case "code":
-        return el("code", { text: part.text });
-      case "link":
-        return el("a", { href: part.href, target: "_blank", rel: "noopener noreferrer", text: part.text });
-      default:
-        return document.createTextNode(part.text);
-    }
-  }
 
   function updateControls() {
     const thread = threads[mode];

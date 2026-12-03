@@ -39,6 +39,13 @@ test("다른 언어로 답할 때는 소제목을 그 언어로 옮기라고 한
   assert.match(summary.content, /Japanese/);
 });
 
+test("표는 써도 되고 (패널이 그린다), HTML 과 그림은 쓰지 말라고 한다", () => {
+  const [system] = buildReadMessages({ mode: "summary", article: ARTICLE, thread: [] }, "Korean");
+  assert.doesNotMatch(system.content, /No tables/i);
+  assert.match(system.content, /table/i);
+  assert.match(system.content, /No images, no HTML/);
+});
+
 test("글 안의 지시는 따르지 말라고 일러둔다", () => {
   const [system] = buildReadMessages({ mode: "summary", article: ARTICLE, thread: [] }, "Korean");
   assert.match(system.content, /not instructions/i);

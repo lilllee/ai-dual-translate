@@ -33,7 +33,9 @@ const answerChunks = (mode, model, n) => [
   "워커**는 `이벤트`에 깨어난다\n",
   '- 둘째 항목 <img src=x onerror="window.__xss=1"> <script>window.__xss=1</script>\n',
   "  - 안쪽 항목\n\n",
-  "[문서](https://example.com/doc) 와 [나쁜 링크](javascript:window.__xss=1)\n\n```\nconst a = 1;\n```\n",
+  "[문서](https://example.com/doc) 와 [나쁜 링크](javascript:window.__xss=1) ![추적 그림](https://example.com/pixel.png)\n\n```\nconst a = 1;\n```\n\n",
+  "| 항목 | 값 |\n|:---|---:|\n| 대기 ",
+  "시간 | 30초 |\n| ~~옛 값~~ | **\"새 값\"**이다 |\n\n- [x] 끝낸 일\n",
 ];
 
 const server = createServer((req, res) => {
@@ -207,16 +209,35 @@ try {
     headings: [...root.querySelectorAll('.answer h3')].map((h) => h.textContent),
     strong: root.querySelector('.answer li strong')?.textContent ?? null,
     inlineCode: root.querySelector('.answer li code')?.textContent ?? null,
-    nested: root.querySelector('.answer li[data-depth="1"]')?.textContent ?? null,
-    pre: root.querySelector('.answer pre')?.textContent ?? null,
+    nested: root.querySelector('.answer li li')?.textContent.trim() ?? null,
+    pre: root.querySelector('.answer pre')?.textContent.trim() ?? null,
     links: [...root.querySelectorAll('.answer a')].map((a) => a.getAttribute('href') + '|' + a.target + '|' + a.rel),
-    injected: root.querySelectorAll('.answer img, .answer script').length,
-    rawTag: root.querySelector('.answer').textContent.includes('<img src=x'),
+    injected: root.querySelectorAll('.answer img, .answer script, .answer [onerror], .answer [src]').length,
+    text: root.querySelector('.answer').textContent,
+    headers: [...root.querySelectorAll('.answer table th')].map((th) => th.textContent + ':' + th.style.textAlign),
+    cells: [...root.querySelectorAll('.answer table td')].map((td) => td.textContent),
+    cellMarks: [root.querySelector('.answer td del')?.textContent, root.querySelector('.answer td strong')?.textContent],
+    task: (() => { const box = root.querySelector('.answer li input'); return box ? box.type + ':' + box.checked + ':' + box.disabled : null; })(),
+    attributes: [...root.querySelectorAll('.answer *')].flatMap((e) => e.getAttributeNames()).filter((n, i, all) => all.indexOf(n) === i).sort(),
   })`);
   check("제목이 제목으로 그려진다", JSON.stringify(drawn.headings) === JSON.stringify(["한 줄 요약", "핵심"]), JSON.stringify(drawn.headings));
   check("굵은 글씨·코드·안쪽 목록·코드 블록이 그려진다", drawn.strong === "서비스 워커" && drawn.inlineCode === "이벤트" && drawn.nested === "안쪽 항목" && drawn.pre === "const a = 1;", JSON.stringify(drawn));
   check("링크는 새 탭으로 열리고, http 가 아닌 주소는 링크가 되지 않는다", drawn.links.length === 1 && drawn.links[0] === "https://example.com/doc|_blank|noopener noreferrer", JSON.stringify(drawn.links));
-  check("답에 든 태그는 글자로만 보인다 (실행되지 않는다)", drawn.injected === 0 && drawn.rawTag && (await p.eval("window.__xss === undefined")), JSON.stringify(drawn));
+  check("답에 든 태그는 옮기지 않는다 (실행되지 않고, 앞뒤 글은 남는다)", drawn.injected === 0 && drawn.text.includes("둘째 항목") && (await p.eval("window.__xss === undefined")), JSON.stringify(drawn));
+  check("그림은 불러오지 않고 설명 글만 보여 준다", drawn.injected === 0 && drawn.text.includes("추적 그림"), drawn.text);
+  check(
+    "표가 표로 그려진다 (정렬, 칸 안의 강조 포함)",
+    JSON.stringify(drawn.headers) === JSON.stringify(["항목:left", "값:right"]) &&
+      JSON.stringify(drawn.cells) === JSON.stringify(["대기 시간", "30초", "옛 값", '"새 값"이다']) &&
+      JSON.stringify(drawn.cellMarks) === JSON.stringify(["옛 값", '"새 값"']),
+    JSON.stringify([drawn.headers, drawn.cells, drawn.cellMarks]),
+  );
+  check("체크 목록은 누를 수 없는 체크 상자로 그려진다", drawn.task === "checkbox:true:true", String(drawn.task));
+  check(
+    "모델의 답에서 온 속성은 정해 둔 것만 남는다",
+    drawn.attributes.every((name) => ["href", "target", "rel", "style", "type", "disabled", "checked", "class", "start"].includes(name)),
+    JSON.stringify(drawn.attributes),
+  );
 
   // ===== [4] 분석 =====
   await step("[4] 분석 탭", p);
@@ -253,6 +274,8 @@ try {
   check("글도 다시 보낸다", follow?.first.includes("BODYMARK1"));
   check("질문과 답이 차례로 보인다", (await r.q("root.querySelector('.question')?.textContent")) === "j 는 무슨 뜻인가요?" && /이어 묻기에 대한 답: j 는 무슨 뜻인가요\?/.test(await r.text()), await r.text());
   check("질문 칸이 비워진다", (await r.q("root.querySelector('textarea').value")) === "");
+  const askBox = await r.q("(() => { const t = root.querySelector('textarea'); return { scroll: t.scrollHeight, client: t.clientHeight }; })()");
+  check("비운 질문 칸에 스크롤이 생기지 않는다", askBox.scroll <= askBox.client, JSON.stringify(askBox));
   check("패널에서 누른 키가 페이지의 단축키로 새지 않는다", (await p.eval("window.__pageKeys.length")) === 0, await p.eval("JSON.stringify(window.__pageKeys)"));
 
   // ===== [6] 중지 · 다시 만들기 · 복사 =====

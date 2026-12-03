@@ -26,6 +26,9 @@
     "open_in_tab": true
   },
   "permissions": ["scripting", "storage", "contextMenus"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {
@@ -33,7 +36,6 @@
       "js": [
         "content/rules.js",
         "content/rich.js",
-        "content/markdown.js",
         "content/article.js",
         "content/content.js",
         "content/panel.js"

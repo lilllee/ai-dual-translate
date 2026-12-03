@@ -4,6 +4,7 @@
 // 아이콘을 누르면 팝업(popup/)이 뜬다: 거기서 켜고 끄고, 번역에 쓸 모델을 고른다. 단축키는 팝업 없이 바로 켜고 끈다.
 import { CONFIG } from "./lib/config.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
+import { renderMarkdown } from "./lib/render.js";
 import { buildReadMessages } from "./lib/prompts.js";
 import { loadSettings, resolveService } from "./lib/settings.js";
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
@@ -13,7 +14,6 @@ const { pickFrame } = globalThis.__dualtrArticle;
 const CONTENT_FILES = [
   "content/rules.js",
   "content/rich.js",
-  "content/markdown.js",
   "content/article.js",
   "content/content.js",
   "content/panel.js",
@@ -212,6 +212,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "dualtr:toggleTab":
       toggleTab(message.tabId).then(sendResponse);
       return true;
+
+    case "dualtr:renderMarkdown": // 읽기 패널이 답(Markdown)을 HTML 로 바꿔 달라고 한다
+      sendResponse({ html: renderMarkdown(message.source, { incomplete: !!message.incomplete }) });
+      break;
 
     case "dualtr:openReader":
       openReader(message.tabId, message.mode).then(sendResponse);

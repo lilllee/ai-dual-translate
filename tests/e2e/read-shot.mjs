@@ -1,10 +1,10 @@
 // 실제 사이트에서 읽기 패널(요약·분석)을 열어 본문 추출 결과와 화면을 확인한다 (눈으로 보는 용도).
-//   node tests/e2e/read-shot.mjs <URL> [저장할.png] [summary|analysis]
+//   node tests/e2e/read-shot.mjs <URL> [저장할.png] [summary|analysis] [이어 물을 질문]
 // png 를 주지 않으면 모델을 부르지 않고, 뽑아낸 본문만 보여 준다.
 import { writeFileSync } from "node:fs";
 import { launch, sleep, waitFor } from "./harness.mjs";
 
-const [url, outPath, mode = "summary"] = process.argv.slice(2);
+const [url, outPath, mode = "summary", question] = process.argv.slice(2);
 if (!url) {
   console.error("사용법: node tests/e2e/read-shot.mjs <URL> [저장할.png] [summary|analysis]");
   process.exit(2);
@@ -53,6 +53,15 @@ try {
       () => page.eval(`(() => { const a = ${ROOT}.querySelector('.answer'); return !!a && a.dataset.state !== 'streaming' || !!${ROOT}.querySelector('.empty'); })()`),
       300000,
     );
+    if (question) {
+      // 이어 묻기: 질문을 넣고 둘째 답이 끝날 때까지 기다린다.
+      await page.eval(`(() => { const root = ${ROOT}; const t = root.querySelector('textarea'); t.value = ${JSON.stringify(question)}; t.dispatchEvent(new Event('input', { bubbles: true })); root.querySelector('.ask button').click(); })()`);
+      await waitFor(
+        "이어 묻기 답",
+        () => page.eval(`(() => { const all = [...${ROOT}.querySelectorAll('.answer')]; return all.length === 2 && all.every((a) => a.dataset.state !== 'streaming'); })()`),
+        300000,
+      );
+    }
     console.log(`--- 패널 (${((Date.now() - started) / 1000).toFixed(1)}초) ---`);
     console.log(await page.eval(`${ROOT}.querySelector('.scroll').innerText`));
     const { data } = await cdp.send("Page.captureScreenshot", { format: "png" }, page.session);
