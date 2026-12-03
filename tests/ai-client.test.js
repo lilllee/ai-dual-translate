@@ -259,3 +259,74 @@ test("이유가 적힌 403 은 그 이유를 그대로 보여 준다", async () 
   assert.match(err.message, /Country not supported/);
   assert.doesNotMatch(err.message, /OLLAMA_ORIGINS/);
 });
+
+// ---------- 429 (요청 수 제한): 서버가 알려 준 대기 시간을 지킨다 ----------
+
+const rateLimited = (headers = {}) => () =>
+  new Response(JSON.stringify({ error: { message: "Too Many Requests" } }), {
+    status: 429,
+    headers: { "content-type": "application/json", ...headers },
+  });
+
+// retry: 1 을 유지한 채로 재시도까지 잰다 (재시도하지 않아야 함을 확인하려면 calls.length 로 본다).
+const rateLimitedFailure = async (responder, serviceOver = {}) => {
+  const { fetch, calls } = fakeFetch(responder);
+  const started = Date.now();
+  try {
+    await translateTexts(["Hello."], { ...CONFIG, service: { ...CONFIG.service, ...serviceOver } }, { fetch });
+  } catch (err) {
+    return { err, calls, waited: Date.now() - started };
+  }
+  throw new Error("오류가 나야 한다");
+};
+
+test("429 + Retry-After: 0.05 → 50ms 뒤에 다시 보내 두 번째 응답의 번역을 돌려준다", async () => {
+  const { fetch, calls } = fakeFetch(rateLimited({ "retry-after": "0.05" }), jsonReply("안녕하세요."));
+  const started = Date.now();
+  const result = await translateTexts(["Hello."], CONFIG, { fetch });
+  assert.deepEqual(result, ["안녕하세요."]);
+  assert.equal(calls.length, 2); // 최초 1회 + retry 1회
+  assert.ok(Date.now() - started >= 45, `서버가 알려 준 50ms 를 기다리지 않았다 (${Date.now() - started}ms)`);
+});
+
+test("429 + retry-after-ms: 30 → 30ms 뒤에 다시 보낸다", async () => {
+  const { fetch, calls } = fakeFetch(rateLimited({ "retry-after-ms": "30" }), jsonReply("안녕하세요."));
+  const started = Date.now();
+  const result = await translateTexts(["Hello."], CONFIG, { fetch });
+  assert.deepEqual(result, ["안녕하세요."]);
+  assert.equal(calls.length, 2);
+  assert.ok(Date.now() - started >= 25, `서버가 알려 준 30ms 를 기다리지 않았다 (${Date.now() - started}ms)`);
+});
+
+test("429 + Retry-After: 60 → 한도(10초)를 넘기면 다시 보내지 않고 바로 RATE_LIMITED", async () => {
+  const { err, calls, waited } = await rateLimitedFailure(rateLimited({ "retry-after": "60" }));
+  assert.equal(calls.length, 1); // 재시도 없음
+  assert.ok(waited < 5000, `기다리지 않고 바로 던져야 한다 (${waited}ms)`);
+  assert.equal(err.code, "RATE_LIMITED");
+  assert.equal(err.retryAfterMs, 60000);
+  assert.match(err.message, /60/);
+});
+
+test("429 + 헤더 없음 → retryDelayMs 뒤에 한 번 다시 보내고, 계속 429 면 RATE_LIMITED (문구에 429)", async () => {
+  const { err, calls, waited } = await rateLimitedFailure(rateLimited(), { retryDelayMs: 20 });
+  assert.equal(calls.length, 2); // 기존 5xx 재시도와 같은 횟수
+  assert.ok(waited >= 15, `retryDelayMs(20ms) 를 기다리지 않았다 (${waited}ms)`);
+  assert.equal(err.code, "RATE_LIMITED");
+  assert.equal("retryAfterMs" in err, false); // 서버가 알려 주지 않았으면 붙이지 않는다
+  assert.match(err.message, /429/);
+});
+
+test("429 + Retry-After: HTTP-date, maxRetryAfterMs 0 → 바로 RATE_LIMITED, retryAfterMs 는 0~1500", async () => {
+  // HTTP-date 는 초 단위라 "지금부터 1초 뒤"에 가장 가까운 초를 쓴다 → 늘 0~1500ms 사이에 든다.
+  const oneSecondLater = new Date(Math.ceil((Date.now() + 500) / 1000) * 1000).toUTCString();
+  const { err, calls } = await rateLimitedFailure(rateLimited({ "retry-after": oneSecondLater }), { maxRetryAfterMs: 0 });
+  assert.equal(calls.length, 1);
+  assert.equal(err.code, "RATE_LIMITED");
+  assert.ok(err.retryAfterMs > 0 && err.retryAfterMs <= 1500, `retryAfterMs 가 범위 밖이다 (${err.retryAfterMs})`);
+});
+
+test("5xx 는 이전처럼 retryDelayMs 뒤에 다시 시도한다 (429 변경으로 흔들리면 안 된다)", async () => {
+  const { fetch, calls } = fakeFetch(errorReply(503, "upstream down"), jsonReply("안녕하세요."));
+  assert.deepEqual(await translateTexts(["Hello."], CONFIG, { fetch }), ["안녕하세요."]);
+  assert.equal(calls.length, 2);
+});

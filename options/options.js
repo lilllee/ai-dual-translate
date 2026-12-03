@@ -1,6 +1,6 @@
 // 설정 화면: 번역할 언어를 고르고, 모델 서버(주소·키·추가 요청 값)를 등록한다. 모델 선택은 팝업에서 한다.
 import { CONFIG } from "../lib/config.js";
-import { fetchModels, loadDefaults, loadSettings, probeChat, saveSettings } from "../lib/settings.js";
+import { fetchModels, loadDefaults, loadSettings, probeAdvice, probeChat, probeModelFor, probeTranslate, saveSettings } from "../lib/settings.js";
 import "../content/i18n.js"; // 화면 문구
 
 const { t, localize } = globalThis.__dualtrI18n;
@@ -78,11 +78,20 @@ function addCard(server) {
   field("baseUrl").value = server.baseUrl;
   field("apiKey").value = server.apiKey;
   field("models").value = server.models.join(", ");
+  field("concurrency").value = server.concurrency ?? CONFIG.batch.maxConcurrentRequests;
+  field("concurrency").setAttribute("aria-description", t("concurrencyHint"));
   field("body").value = Object.keys(server.body).length ? JSON.stringify(server.body, null, 2) : "";
 
+  const test = field("test");
+  const result = card.querySelector("[data-role=result]");
+  const advice = card.querySelector("[data-role=advice]");
+  const hintText = advice.querySelector("[data-role=hint]");
+  const apply = advice.querySelector("button");
+  apply.addEventListener("click", () => applyThinkingOption(field("body")));
   field("remove").addEventListener("click", () => card.remove());
-  field("test").addEventListener("click", async () => {
-    const result = card.querySelector("[data-role=result]");
+  test.addEventListener("click", async () => {
+    test.disabled = true; // 먼저 시작한 요청이 나중 검사 결과를 덮지 않게 한다
+    advice.hidden = true;
     result.className = "status";
     result.textContent = t("checking");
     let models;
@@ -90,40 +99,70 @@ function addCard(server) {
       const current = read(card);
       models = await fetchModels(current);
       await probeChat(current); // 모델 목록은 주면서 요청은 막는 서버가 있다 (Ollama)
+      const model = probeModelFor(current, settings, models);
+      let message = t("testOk", { count: models.length });
+      if (model) {
+        const probe = await probeTranslate(current, model);
+        message = t("testOkTimed", { count: models.length, model, seconds: (probe.ms / 1000).toFixed(1) });
+        const hint = probeAdvice(probe);
+        if (hint !== "ok") {
+          hintText.textContent = hint === "reasoning" ? t("testHintReasoning") : t("testHintSlow");
+          apply.hidden = hint !== "reasoning";
+          advice.hidden = false;
+        }
+      }
       result.classList.add("ok");
-      result.textContent = t("testOk", { count: models.length });
+      result.textContent = message;
     } catch (err) {
       result.classList.add("bad");
-      // 목록은 받았는데 요청이 막힌 경우는 그 까닭을 그대로 보여 준다.
+      // 목록을 받았다면 이어서 실패한 요청의 까닭을 그대로 보여 준다.
       result.textContent = models ? err.message : t("testFail", { reason: err.message });
+    } finally {
+      test.disabled = false;
     }
   });
   list.append(card);
   return card;
 }
 
-// 카드에 적힌 값을 서버 하나로 읽는다. 추가 요청 값이 JSON 객체가 아니면 던진다.
+// 저장할 때와 값을 넣을 때 같은 규칙으로 추가 요청 값을 확인한다.
+function readBody(bodyField) {
+  bodyField.removeAttribute("aria-invalid");
+  const text = bodyField.value.trim();
+  if (!text) return {};
+  try {
+    const body = JSON.parse(text);
+    if (body && typeof body === "object" && !Array.isArray(body)) return body;
+  } catch {
+    // JSON 객체가 아닌 값과 같은 안내를 보여 준다.
+  }
+  bodyField.setAttribute("aria-invalid", "true");
+  throw new Error(t("bodyInvalid"));
+}
+
+// 다른 추가 요청 값을 지키면서 vLLM의 Qwen 모델에 쓰는 값만 넣는다.
+function applyThinkingOption(bodyField) {
+  try {
+    const body = readBody(bodyField);
+    const kwargs = body.chat_template_kwargs;
+    const existing = kwargs && typeof kwargs === "object" && !Array.isArray(kwargs) ? kwargs : {};
+    body.chat_template_kwargs = { ...existing, enable_thinking: false };
+    bodyField.value = JSON.stringify(body, null, 2);
+  } catch (err) {
+    say(err.message, true);
+  }
+}
+
+// 카드에 적힌 값을 서버 하나로 읽는다.
 function read(card) {
   const field = (name) => card.querySelector(`[name=${name}]`);
-  const bodyField = field("body");
-  const text = bodyField.value.trim();
-  let body = {};
-  bodyField.removeAttribute("aria-invalid");
-  if (text) {
-    try {
-      body = JSON.parse(text);
-      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("not an object");
-    } catch {
-      bodyField.setAttribute("aria-invalid", "true");
-      throw new Error(t("bodyInvalid"));
-    }
-  }
   return {
     id: card.dataset.id,
     name: field("name").value,
     baseUrl: field("baseUrl").value.trim(),
     apiKey: field("apiKey").value,
-    body,
+    body: readBody(field("body")),
+    concurrency: field("concurrency").valueAsNumber,
     models: field("models")
       .value.split(",")
       .map((model) => model.trim())

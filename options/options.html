@@ -53,15 +53,24 @@
           ><span data-i18n="fieldModels"></span>
           <input name="models" type="text" data-i18n-placeholder="modelsPlaceholder" spellcheck="false" />
         </label>
+        <label>
+          <span data-i18n="fieldConcurrency"></span>
+          <input name="concurrency" type="number" min="1" max="8" step="1" data-i18n-aria-label="fieldConcurrency" />
+          <small class="status" data-i18n="concurrencyHint"></small>
+        </label>
         <label
           ><span data-i18n="fieldBody"></span>
           <textarea name="body" rows="4" spellcheck="false" placeholder="{}"></textarea>
         </label>
         <div class="row">
           <button name="test" type="button" data-i18n="test"></button>
-          <span class="status" data-role="result"></span>
+          <span class="status" data-role="result" role="status"></span>
           <span class="spacer"></span>
           <button name="remove" type="button" data-i18n="remove"></button>
+        </div>
+        <div class="advice" data-role="advice" hidden>
+          <span class="status" data-role="hint"></span>
+          <button type="button" data-i18n="testApplyVllm" hidden></button>
         </div>
       </section>
     </template>

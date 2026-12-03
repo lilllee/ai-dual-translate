@@ -26,6 +26,24 @@
     }
   }
 
+  // 글자 종류로 가릴 수 없는 언어(영어·스페인어·프랑스어·독일어 등)가 번역할 언어일 때만
+  // 브라우저의 언어 감지(chrome.i18n.detectLanguage)에 물어본다. 한국어·일본어·중국어는 위의 판정으로 충분하다.
+  function needsLanguageDetection(targetLanguage) {
+    const base = String(targetLanguage ?? "").split("-")[0];
+    return !!base && !["ko", "ja", "zh"].includes(base);
+  }
+
+  // 감지 결과({ isReliable, languages: [{ language, percentage }] })가 "이미 번역할 언어로 쓴 글"이라고 하는가.
+  // 틀리게 건너뛰면 번역이 빠지므로 확실할 때만 그렇다고 한다: 감지가 믿을 만하고, 그 언어가 글의 대부분일 때.
+  // (짧은 제목이나 명령줄은 "믿을 만하지 않음"으로 나온다 → 지금처럼 모델에 보낸다.)
+  function isDetectedAsTarget(detection, targetLanguage, minPercentage = 80) {
+    if (!detection?.isReliable || !Array.isArray(detection.languages)) return false;
+    const top = detection.languages.reduce((best, entry) => (!best || entry.percentage > best.percentage ? entry : best), null);
+    if (!top || top.percentage < minPercentage) return false;
+    const base = (code) => String(code ?? "").toLowerCase().split("-")[0];
+    return base(top.language) === base(targetLanguage);
+  }
+
   function shouldTranslateText(text, { isHeading }, rules) {
     const letters = count(text, LETTER);
     if (letters === 0) return false;
@@ -91,5 +109,13 @@
     return [...byColor.entries()].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
   }
 
-  globalThis.__dualtrRules = { shouldTranslateText, isNavLike, groupBlocks, isSameText, pickTextColor };
+  globalThis.__dualtrRules = {
+    shouldTranslateText,
+    needsLanguageDetection,
+    isDetectedAsTarget,
+    isNavLike,
+    groupBlocks,
+    isSameText,
+    pickTextColor,
+  };
 })();

@@ -14,6 +14,8 @@ function check(name, ok, detail = "") {
 // ---------- 가짜 모델 서버 ----------
 //   /v1/...          키(test-key)가 맞아야 답한다
 //   /blocked/v1/...  모델 목록은 주지만 요청은 내용 없는 403 으로 막는다 (Ollama 의 출처 검사와 같은 모양)
+//   /quick/v1/...    짧은 번역에 일반 JSON 으로 답한다
+//   /reasoning/v1/... 짧은 번역에 추론 내용과 함께 답한다
 const requests = [];
 const JSON_TYPE = { "content-type": "application/json" };
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Service workers in extensions</title></head><body><main><article>
@@ -26,7 +28,9 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
 
 const server = createServer((req, res) => {
   const blocked = req.url.startsWith("/blocked/");
-  const path = req.url.replace(/^\/blocked/, "");
+  const reasoning = req.url.startsWith("/reasoning/");
+  const shortReply = reasoning || req.url.startsWith("/quick/");
+  const path = req.url.replace(/^\/(blocked|quick|reasoning)/, "");
   if (path === "/v1/models") {
     if (!blocked && req.headers.authorization !== "Bearer test-key") {
       res.writeHead(401, JSON_TYPE);
@@ -47,6 +51,12 @@ const server = createServer((req, res) => {
       if (!Array.isArray(body.messages)) {
         res.writeHead(400, JSON_TYPE); // 연결 확인이 보내는 빈 요청
         return res.end(JSON.stringify({ error: { message: "model is required" } }));
+      }
+      if (shortReply && body.stream === false) {
+        const message = { content: "안녕하세요." };
+        if (reasoning) message.reasoning_content = "가짜 추론";
+        res.writeHead(200, JSON_TYPE);
+        return res.end(JSON.stringify({ choices: [{ message }] }));
       }
       requests.push(body);
       const reading = body.messages[0].content.startsWith("You help a reader");
@@ -124,24 +134,59 @@ try {
   const squeezed = await q("(() => { const row = [...document.querySelectorAll('#servers .server')].at(-1).querySelector('.row'); return [...row.querySelectorAll('button')].map((b) => b.offsetHeight > document.querySelector('#save').offsetHeight + 2); })()");
   check("안내가 길어도 단추 글자가 두 줄로 눌리지 않는다", squeezed.every((tall) => !tall), JSON.stringify(squeezed));
 
-  await setLast("baseUrl", origin + "/v1");
+  await setLast("baseUrl", origin + "/quick/v1");
   await setLast("apiKey", "wrong-key");
   const deniedResult = await testLast(/연결/);
   check("키가 틀리면 연결 안 됨 (401)", /연결 안 됨/.test(deniedResult) && /401/.test(deniedResult), deniedResult);
 
   await setLast("apiKey", "test-key");
   const okResult = await testLast(/연결됨/);
-  check("키가 맞으면 연결됨과 모델 수가 보인다", okResult === "연결됨 — 모델 2개", okResult);
+  check("짧은 번역이 성공하면 모델 수·모델 이름·응답 시간이 보인다", /연결됨 — 모델 2개 · fake-gpt 응답 \d+\.\d초/.test(okResult), okResult);
+
+  const lastCard = "[...document.querySelectorAll('#servers .server')].at(-1)";
+  const advice = `${lastCard}.querySelector('[data-role=advice]')`;
+  const apply = `${advice}?.querySelector('button')`;
+  const bodyValue = () => q(`${lastCard}.querySelector('[name=body]').value`);
+  await setLast("baseUrl", origin + "/reasoning/v1");
+  const reasoningResult = await testLast(/연결됨/);
+  const adviceText = await q(`!${advice}?.hidden && ${advice}?.innerText`);
+  const applyLabel = await q(`${apply}?.textContent`);
+  check("추론 응답에는 별도 안내 줄과 vLLM · Qwen 값 넣기 단추가 보인다", /fake-gpt/.test(reasoningResult) && /추론/.test(adviceText) && /vLLM.*Qwen.*값 넣기/.test(applyLabel), adviceText);
+
+  await setLast("body", "{");
+  await q(`${apply}?.click()`);
+  check("추가 요청 값이 잘못된 JSON이면 입력을 유지하고 오류를 표시한다", (await bodyValue()) === "{" && /JSON/.test(await q("document.querySelector('#saved.status.bad')?.textContent")));
+
+  await setLast("body", JSON.stringify({ temperature: 0.4, chat_template_kwargs: { preserve: true, enable_thinking: true } }));
+  await q(`${apply}?.click()`);
+  const updatedBody = JSON.parse(await bodyValue());
+  check("값 넣기는 기존 키를 살리고 추론만 끈다", updatedBody.temperature === 0.4 && updatedBody.chat_template_kwargs?.preserve === true && updatedBody.chat_template_kwargs?.enable_thinking === false, JSON.stringify(updatedBody));
+  check("값 넣기만으로 서버 설정이 저장되지는 않는다", (await stored())?.servers.length === 1);
+
+  await setLast("baseUrl", origin + "/quick/v1");
+  await testLast(/연결됨/);
+  check("연결을 다시 확인하면 앞서 나온 추론 안내가 사라진다", (await q(`${advice}?.hidden`)) === true);
 
   await setLast("baseUrl", origin + "/blocked/v1");
   await setLast("apiKey", "");
+  await q("document.querySelector('[data-preset=vllm]').click()");
+  const concurrencyField = `${lastCard}.querySelector('[name=concurrency]')`;
+  check("vLLM 프리셋 카드는 동시 요청 수가 4다", (await q(`${concurrencyField}?.value`)) === "4");
+  await q(`{ const field = ${concurrencyField}; if (field) field.value = '3'; }`);
+  await setLast("baseUrl", origin + "/quick/v1");
+  const vllmId = await q(`${lastCard}.dataset.id`);
   await q("document.querySelector('#language').value = 'ja'");
   await q("document.querySelector('#save').click()");
   await waitFor("저장", async () => (await stored())?.targetLanguage === "ja", 5000).catch(() => {});
   const saved = await stored();
   check("고른 언어가 저장된다", saved?.targetLanguage === "ja", JSON.stringify(saved?.targetLanguage));
-  check("추가한 서버가 저장되고, 고른 모델은 그대로다", saved?.servers.length === 2 && saved.servers[1].name === "Blocked" && saved.selected.model === "fake-gpt", JSON.stringify(saved?.servers.map((s) => s.name)));
+  check("추가한 서버가 저장되고, 고른 모델은 그대로다", saved?.servers.length === 3 && saved.servers[1].name === "Blocked" && saved.selected.model === "fake-gpt", JSON.stringify(saved?.servers.map((s) => s.name)));
   check("저장했다고 알려 준다", (await q("document.querySelector('#saved').textContent")) === "저장했습니다.");
+  check("저장한 vLLM 서버의 동시 요청 수는 3이다", saved?.servers.find((entry) => entry.id === vllmId)?.concurrency === 3);
+  await store({ ...saved, selected: { serverId: vllmId, model: "fake-gpt" } });
+  const batch = await q("chrome.runtime.sendMessage({ type: 'dualtr:getConfig' }).then(({ batch }) => batch)");
+  check("고른 서버의 동시 요청 수 3을 service worker에서 받는다", batch.maxConcurrentRequests === 3, JSON.stringify(batch));
+  await store(saved);
 
   const plain = await openPage(extensionUrl("options/options.html"));
   check("다음부터는 안내 없이 열린다", (await plain.eval("document.querySelector('#welcome').hidden")) === true);

@@ -20,6 +20,7 @@ No git? **Code → Download ZIP** on GitHub, then unzip.
 `chrome://extensions` (Edge: `edge://extensions`) → turn on Developer mode → **Load unpacked** → pick the folder.
 
 The settings page opens. Add your model server, press **Test connection**, then **Save**.
+**Test connection** sends one short sentence to the model and shows how long the reply took. If the model spends time thinking before it answers, it says so and offers the setting that turns thinking off.
 
 To update: `git pull`, then press the reload button on the extensions page. There is no auto-update.
 
@@ -28,7 +29,9 @@ To update: `git pull`, then press the reload button on the extensions page. Ther
 1. Click the icon → pick a model
 2. **Translate this tab** (or `Alt+A`)
 
-Only paragraphs on screen are translated. It continues as you scroll. Menus, buttons and code are left alone.
+Only paragraphs on screen are translated. It continues as you scroll. Menus, buttons and code are left alone. Paragraphs already in your language are skipped.
+
+Translations are remembered until you close the browser, so reloading a page or opening it again does not ask the model again. For a fresh translation: icon → **Translate again**.
 
 ## Summary · analysis
 
@@ -40,6 +43,7 @@ Instead of copying the URL into a chatbot:
 
 A panel opens on the right. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). The answer appears as it is written.
 You can ask follow-up questions in the panel. `Esc` closes it.
+The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
 
 If a shortcut does nothing, set it at `chrome://extensions/shortcuts`.
 
@@ -49,6 +53,10 @@ Anything that speaks OpenAI's `/v1/chat/completions`.
 
 Icon → **Server settings** → **Add a server**: Ollama, LM Studio, vLLM, OpenAI API, OpenRouter, or type an address. Servers running on your computer are marked.
 The address and API key stay in this browser.
+
+**Requests at once** (per server, 1–8, default 2): how many translation requests are sent together. A server that handles several requests at the same time (vLLM) is faster at 4. A server that handles one at a time gains nothing above 2.
+
+If the server answers HTTP 429 with a `Retry-After` header, the extension waits that long and tries once more (up to 10 seconds; longer waits are reported instead).
 
 ### Ollama
 
@@ -95,6 +103,8 @@ Most testing has been English → Korean. Other languages use the same prompts a
 
 - Page text goes to the server you configured, and nowhere else. There is no telemetry and no server of ours.
 - Server addresses and API keys are stored in this browser only (`chrome.storage.local`).
+- Translations and the first summary / analysis of an article are kept in the browser's memory (`chrome.storage.session`) so the same text is not sent twice. They are not written to disk and are gone when the browser closes.
+- The page title is sent along with the paragraphs, as context for the translation.
 - It asks for access to all sites because it has to read and write on whatever page you translate or summarize. Nothing about a page is read or sent until you turn it on there.
 
 ## Limits
@@ -104,7 +114,7 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - The article finder is rule-based. On list pages and portals it can pick the wrong block.
 - Very long articles are cut at 120,000 characters (`reader.maxChars` in `lib/config.js`).
 - The panel covers 420px of the page.
-- When translating into a Latin-script language (English, Spanish, …), paragraphs already in that language are still sent; they are dropped when the model returns them unchanged.
+- When translating into a Latin-script language (English, Spanish, …), the browser's language detection decides whether a paragraph is already in that language. Short lines it is not sure about are still sent; they are dropped when the model returns them unchanged.
 
 ## Layout
 
@@ -119,6 +129,7 @@ content/panel.js     the reading panel
 content/i18n.js      interface text (en, ko)
 lib/ai-client.js     chat/completions
 lib/prompts.js       prompts
+lib/cache.js         remembers translations and answers until the browser closes
 lib/render.js        answer (Markdown) → HTML
 lib/settings.js      servers, model, language
 popup/  options/     screens

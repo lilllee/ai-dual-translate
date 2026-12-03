@@ -7,6 +7,7 @@ localize(document);
 
 const toggleButton = document.querySelector("#toggle");
 const note = document.querySelector("#note");
+const redoButton = document.querySelector("#redo");
 const serverList = document.querySelector("#servers");
 
 let settings;
@@ -19,6 +20,14 @@ document.querySelector("#settings").addEventListener("click", () => chrome.runti
 toggleButton.addEventListener("click", async () => {
   toggleButton.disabled = true;
   showState(await chrome.runtime.sendMessage({ type: "dualtr:toggleTab", tabId }));
+});
+
+// 번역이 마음에 들지 않을 때: 기억해 둔 번역을 버리고 이 탭을 다시 번역한다.
+redoButton.addEventListener("click", async () => {
+  redoButton.disabled = true;
+  await chrome.runtime.sendMessage({ type: "dualtr:redo", tabId });
+  redoButton.disabled = false;
+  showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
 });
 
 // 지금 보는 글의 요약·분석: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
@@ -38,6 +47,7 @@ function showState(state) {
   toggleButton.disabled = !state.available;
   toggleButton.classList.toggle("on", state.active);
   toggleButton.textContent = state.active ? t("toggleOff") : t("toggleOn");
+  redoButton.hidden = !state.active;
   note.hidden = state.available && !state.paused;
   note.textContent = !state.available ? t("popupUnavailable") : t("popupPaused");
 }

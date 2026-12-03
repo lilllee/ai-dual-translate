@@ -130,6 +130,8 @@ try {
   const selectModel = (serverId, model) =>
     cdp.evaluate(worker, `chrome.storage.local.set({ settings: ${JSON.stringify({ servers, selected: { serverId, model } })} })`);
   await selectModel("fake", "fake-gpt");
+  // 확장은 글의 첫 답을 브라우저가 켜져 있는 동안 기억한다 (lib/cache.js). 그 기억을 지운다.
+  const forget = () => cdp.evaluate(worker, "chrome.storage.session.clear()");
 
   // 패널 안(shadow root)을 들여다보는 도우미
   const ROOT = "document.querySelector('.dualtr-panel-host')?.shadowRoot";
@@ -350,6 +352,7 @@ try {
   await step("[9] 번역이 켜진 글에서", t);
   await clickAction(tUrl);
   await waitFor("번역", () => t.eval("/가짜 번역/.test(document.querySelector('#b1 .dualtr-wrapper:not(.dualtr-loading)')?.textContent ?? '')"), 20000);
+  await forget(); // 같은 글의 답을 앞에서 받아 뒀다: 무엇을 보내는지 보려면 기억을 지워야 요청이 나간다
   const before = readRequests.length;
   await command("summarize-page", tUrl);
   await waitFor("패널", () => tr.isOpen(), 10000);
@@ -396,6 +399,7 @@ try {
   const f = await openPage(fUrl);
   const fr = reader(f);
   await step("     본문이 iframe 안에 있는 블로그", f);
+  await forget(); // 같은 글의 답을 앞에서 받아 뒀다: 무엇을 보내는지 보려면 기억을 지워야 요청이 나간다
   n = readRequests.length;
   await command("summarize-page", fUrl);
   await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
@@ -514,12 +518,65 @@ try {
   // ===== 확장을 올리기 전부터 열려 있던 탭 =====
   await step("     확장을 올리기 전부터 열려 있던 탭", initialPage);
   const ir = reader(initialPage);
+  await forget(); // 같은 글의 답을 앞에서 받아 뒀다: 무엇을 보내는지 보려면 기억을 지워야 요청이 나간다
   n = readRequests.length;
   await command("summarize-page", origin + "/article.html?early");
   await waitFor("패널", () => ir.isOpen(), 10000).catch(() => {});
   await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
   check("새로고침 없이도 열리고 요약한다", (await ir.isOpen()) && !!readRequests[n]?.first.includes("BODYMARK1"));
   await initialPage.close();
+
+  // ===== 같은 글을 다시 열 때 =====
+  await selectModel("fake", "fake-gpt");
+  const memoryUrl = origin + "/article.html?memory";
+  const mem = await openPage(memoryUrl);
+  const rm = reader(mem);
+  await step("[10-2] 같은 글을 다시 열면 앞서 만든 답을 바로 보여 준다", mem);
+  await command("summarize-page", memoryUrl);
+  await waitFor("패널 열림", () => rm.isOpen(), 10000);
+  await rm.done();
+  await rm.click(".again"); // 다시 만들기: 이 글의 답을 지금 새로 받아 둔다
+  await waitFor("새 요청", async () => ((await rm.states()) || []).includes("streaming"), 10000).catch(() => {});
+  await rm.done();
+  const freshAnswer = await rm.q("root.querySelector('.answer').innerText");
+  const requestsAfterFresh = readRequests.length;
+  check("'다시 만들기'로 받은 답에는 '앞서 만든 답' 알림이 없다", (await rm.q("!!root.querySelector('.cached')")) === false);
+
+  await mem.eval("location.reload()");
+  await waitFor("새로고침", () => mem.eval(`document.readyState === 'complete' && !${ROOT}`), 10000);
+  await sleep(500);
+  await command("summarize-page", memoryUrl);
+  await waitFor("패널 열림", () => rm.isOpen(), 10000);
+  await rm.done();
+  await waitFor("답이 그려짐", async () => ((await rm.q("root.querySelector('.answer')?.innerText.length")) || 0) > 0, 5000).catch(() => {});
+  check("새로고침한 뒤 다시 열면 모델에 묻지 않는다", readRequests.length === requestsAfterFresh, String(readRequests.length - requestsAfterFresh));
+  const again = await rm.q("root.querySelector('.answer').innerText");
+  check("앞서 받은 답이 그대로 보인다", again.startsWith(freshAnswer.trim()) && freshAnswer.trim().length > 20, `${again.slice(0, 80)} / ${freshAnswer.slice(0, 80)}`);
+  check("'앞서 만든 답'이라고 알려 준다", /앞서 만든 답/.test((await rm.q("root.querySelector('.cached')?.textContent")) || ""));
+  check("쓰는 모델 이름은 그대로 보인다", (await rm.q("root.querySelector('.model').textContent")) === "fake-gpt");
+
+  await rm.click(".again");
+  await waitFor("새 요청", async () => readRequests.length > requestsAfterFresh, 10000).catch(() => {});
+  await rm.done();
+  check("'다시 만들기'를 누르면 새로 받는다", readRequests.length === requestsAfterFresh + 1, String(readRequests.length - requestsAfterFresh));
+  check("새로 받은 답에는 알림이 없다", (await rm.q("!!root.querySelector('.cached')")) === false);
+
+  const requestsBeforeAnalysis = readRequests.length;
+  await rm.click("[data-mode=analysis]");
+  await waitFor("분석 요청", async () => readRequests.length > requestsBeforeAnalysis, 10000).catch(() => {});
+  await rm.done();
+  await selectModel("fake", "fake-mini");
+  const other = await openPage(origin + "/article.html?memory-other-model");
+  const ro = reader(other);
+  const requestsBeforeOther = readRequests.length;
+  await other.front();
+  await command("summarize-page", origin + "/article.html?memory-other-model");
+  await waitFor("패널 열림", () => ro.isOpen(), 10000);
+  await waitFor("다른 모델로 요청", async () => readRequests.length > requestsBeforeOther, 10000).catch(() => {});
+  await ro.done();
+  check("모델을 바꾸면 그 모델로 새로 받는다", readRequests.length === requestsBeforeOther + 1 && readRequests.at(-1).body.model === "fake-mini", String(readRequests.length - requestsBeforeOther));
+  await other.close();
+  await mem.close();
 
   // ===== [11] 오류 =====
   const xUrl = origin + "/article.html?dead";
@@ -535,6 +592,7 @@ try {
   check("오류와 서버 주소를 알려 준다", /연결할 수 없습니다/.test(errorText ?? "") && errorText.includes(deadOrigin), String(errorText));
   check("'쓰는 중' 표시가 남지 않고 단추가 돌아온다", (await xr.states())?.[0] === "error" && (await xr.againLabel()) === "다시 만들기", JSON.stringify(await xr.states()));
   await selectModel("fake", "fake-mini");
+  await forget(); // 같은 글의 답을 앞에서 받아 뒀다: 무엇을 보내는지 보려면 기억을 지워야 요청이 나간다
   await xr.click(".retry");
   await waitFor("다시 시도 요청", () => readRequests.length > n, 10000).catch(() => {});
   await xr.done();

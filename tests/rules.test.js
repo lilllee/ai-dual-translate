@@ -214,3 +214,46 @@ test("영어처럼 글자만으로 가릴 수 없는 언어는 모두 보낸다 
   assert.equal(shouldTranslateText("Le service worker est le gestionnaire d'événements.", { isHeading: false }, to("en")), true);
   assert.equal(shouldTranslateText(JAPANESE, { isHeading: false }, to("fr")), true);
 });
+
+// ---------- 브라우저의 언어 감지 (chrome.i18n.detectLanguage) ----------
+// 영어·스페인어처럼 글자 종류로 가릴 수 없는 언어가 번역할 언어일 때, 이미 그 언어인 문단을 보내지 않는다.
+
+const { needsLanguageDetection, isDetectedAsTarget } = globalThis.__dualtrRules;
+const detected = (isReliable, ...languages) => ({
+  isReliable,
+  languages: languages.map(([language, percentage]) => ({ language, percentage })),
+});
+
+test("글자 종류로 가릴 수 없는 언어만 언어 감지를 쓴다", () => {
+  for (const code of ["en", "es", "fr", "de"]) assert.equal(needsLanguageDetection(code), true, code);
+  for (const code of ["ko", "ja", "zh-CN", "zh-TW", undefined, ""]) assert.equal(needsLanguageDetection(code), false, String(code));
+});
+
+test("감지가 믿을 만하고 번역할 언어와 같으면 이미 그 언어인 글이다", () => {
+  assert.equal(isDetectedAsTarget(detected(true, ["en", 100]), "en"), true);
+  assert.equal(isDetectedAsTarget(detected(true, ["es", 97]), "es"), true);
+});
+
+test("다른 언어로 감지되면 번역한다", () => {
+  assert.equal(isDetectedAsTarget(detected(true, ["es", 100]), "en"), false);
+});
+
+test("믿을 만하지 않은 감지(짧은 제목, 명령줄)로는 건너뛰지 않는다", () => {
+  assert.equal(isDetectedAsTarget(detected(false, ["en", 100]), "en"), false);
+});
+
+test("다른 언어가 많이 섞인 글은 건너뛰지 않는다", () => {
+  assert.equal(isDetectedAsTarget(detected(true, ["en", 62], ["es", 37]), "en"), false);
+  assert.equal(isDetectedAsTarget(detected(true, ["es", 12], ["en", 88]), "en"), true); // 순서와 상관없이 가장 많은 언어
+});
+
+test("감지 결과가 없거나 모양이 다르면 건너뛰지 않는다", () => {
+  for (const value of [undefined, null, {}, { isReliable: true }, detected(true), { isReliable: true, languages: "en" }]) {
+    assert.equal(isDetectedAsTarget(value, "en"), false);
+  }
+});
+
+test("지역이 붙은 표시는 같은 언어로 본다", () => {
+  assert.equal(isDetectedAsTarget(detected(true, ["en", 100]), "en-GB"), true);
+  assert.equal(isDetectedAsTarget(detected(true, ["pt-BR", 100]), "pt"), true);
+});

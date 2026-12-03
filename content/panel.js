@@ -198,7 +198,8 @@
 
   // ---------- 답 받기 ----------
 
-  function generate(target) {
+  // fresh: 기억해 둔 답을 쓰지 않고 새로 받는다 ('다시 만들기').
+  function generate(target, { fresh = false } = {}) {
     const thread = threads[target];
     const prior = thread.map(({ role, content }) => ({ role, content }));
     const entry = { role: "assistant", content: "", state: "streaming" };
@@ -235,6 +236,7 @@
         entry.content += message.text;
         if (target === mode) queueDraw();
       } else if (message.type === "done") {
+        entry.cached = !!message.cached; // 앞서 만든 답을 다시 보여 준 것
         finish("done");
       } else if (message.type === "error") {
         finish("error", message.message);
@@ -246,6 +248,7 @@
       mode: target,
       article: { title: article.title, text: article.text, truncated: article.truncated },
       thread: prior,
+      fresh,
     });
     // 브라우저는 확장의 백그라운드(service worker)를 30초쯤 조용하면 재운다. 모델이 첫 글자를 내기까지
     // 오래 걸리면(생각하는 모델, 긴 글) 그 사이에 잠들어 요청이 끊기므로, 받는 동안 주기적으로 깨워 둔다.
@@ -277,7 +280,7 @@
     }
     stop(mode);
     threads[mode] = [];
-    if (article) generate(mode);
+    if (article) generate(mode, { fresh: true });
   }
 
   // 실패한 답만 다시 받는다 (앞선 대화는 그대로).
@@ -404,6 +407,9 @@
     if (entry.content && entry.html != null) fill(node, entry.html);
     else if (entry.content && entry.rendered) node.append(el("p", { class: "plain", text: entry.content })); // 바꾸지 못했다
     else if (entry.state === "streaming") node.append(el("p", { class: "status", text: t("writing") }));
+
+    // 같은 글을 다시 열어 앞서 만든 답을 보여 준 경우: 새 답이 아님을 알리고, 새로 받는 방법을 알려 준다.
+    if (entry.cached && entry.state === "done") node.append(el("p", { class: "cached", text: t("cachedAnswer") }));
 
     if (entry.state === "error") {
       const retryButton = el("button", { type: "button", class: "retry", text: t("retry") });

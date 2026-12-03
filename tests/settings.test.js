@@ -2,12 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_SETTINGS,
+  batchFor,
   defaultTargetLanguage,
   defaultsFrom,
   endpoints,
   fetchModels,
   normalizeSettings,
+  probeAdvice,
   probeChat,
+  probeModelFor,
+  probeTranslate,
   resolveService,
   targetLanguageOf,
 } from "../lib/settings.js";
@@ -21,6 +25,7 @@ const server = (over = {}) => ({
   apiKey: "my-key",
   body: {},
   models: [],
+  concurrency: 2,
   ...over,
 });
 
@@ -115,6 +120,24 @@ test("선택한 서버가 목록에서 사라졌으면 첫 서버의 첫 모델�
   assert.deepEqual(settings.selected, { serverId: "x", model: "m1" });
 });
 
+test("서버별 동시 요청 수는 숫자만 받아 1~8 사이 정수로 정리한다", async (context) => {
+  const cases = [[undefined, 2], [4, 4], ["4", 2], [NaN, 2], [null, 2], [0, 1], [-2, 1], [99, 8], [3.7, 3]];
+  for (const [value, expected] of cases) {
+    await context.test(`${typeof value === "string" ? JSON.stringify(value) : String(value)} → ${expected}`, () => {
+      const { servers: [normalized] } = normalizeSettings({ servers: [server({ concurrency: value })] });
+      assert.equal(normalized.concurrency, expected);
+    });
+  }
+});
+
+test("개인 설정 파일의 동시 요청 수도 같은 범위로 정리한다", () => {
+  assert.equal(defaultsFrom({ servers: [server({ concurrency: 10 })] }).servers[0].concurrency, 8);
+});
+
+test("서버를 기본 목록으로 되돌려도 동시 요청 수는 2다", () => {
+  assert.ok(normalizeSettings().servers.every((entry) => entry.concurrency === 2));
+});
+
 // ---------- 번역 요청에 쓸 서버 ----------
 
 test("선택한 서버·모델로 요청 정보를 만든다", () => {
@@ -134,6 +157,22 @@ test("선택한 서버·모델로 요청 정보를 만든다", () => {
 test("고른 모델이 없으면 NO_MODEL 오류", () => {
   const settings = normalizeSettings({ servers: [server()], selected: { serverId: "proxy", model: "" } });
   assert.throws(() => resolveService(settings, REQUEST), (err) => err.code === "NO_MODEL");
+});
+
+test("고른 서버의 동시 요청 수만 batch 설정에 반영한다", () => {
+  const settings = normalizeSettings({
+    servers: [server(), server({ id: "second", concurrency: 4 })],
+    selected: { serverId: "second", model: "fake-model" },
+  });
+  const original = { ...CONFIG.batch };
+  assert.deepEqual(batchFor(settings), { ...original, maxConcurrentRequests: 4 });
+  assert.deepEqual(CONFIG.batch, original);
+});
+
+test("고른 서버가 없으면 첫 서버의 동시 요청 수를 쓴다", () => {
+  const settings = { servers: [server({ concurrency: 3 })], selected: { serverId: "gone" } };
+  const batch = { maxConcurrentRequests: 2, intervalMs: 17 };
+  assert.deepEqual(batchFor(settings, batch), { maxConcurrentRequests: 3, intervalMs: 17 });
 });
 
 // ---------- 모델 목록 ----------
@@ -195,6 +234,10 @@ test("내 컴퓨터의 서버는 키 없이, 바깥 API 는 키가 있어야 쓴
   }
 });
 
+test("vLLM 프리셋은 동시 요청 수가 4다", () => {
+  assert.equal(CONFIG.presets.find((preset) => preset.id === "vllm").concurrency, 4);
+});
+
 // ---------- 번역할 언어 ----------
 
 test("번역할 언어의 처음 값은 브라우저 언어를 따른다. 목록에 없으면 영어", () => {
@@ -242,4 +285,104 @@ test("내용 없는 403 은 확장의 요청을 막은 것이다 → ORIGIN_BLOC
 
 test("401 은 키 문제다 → UNAUTHORIZED", async () => {
   await assert.rejects(probeChat(server(), { fetch: statusFetch(401, "{}") }), (err) => err.code === "UNAUTHORIZED");
+});
+
+// ---------- 연결 확인: 짧은 문장 번역 ----------
+
+const translationReply = (message) => ({ choices: [{ message }] });
+
+test("짧은 번역은 모델·추가 값·인증을 보내고 응답 본문을 읽을 때까지 잰다", async () => {
+  const calls = [];
+  let time = 1000;
+  const fetch = async (url, init) => {
+    calls.push({ url, init });
+    time += 200;
+    return {
+      ok: true,
+      json: async () => {
+        time += 350;
+        return translationReply({ content: "안녕하세요." });
+      },
+    };
+  };
+  const body = { temperature: 0, chat_template_kwargs: { enable_thinking: false } };
+  const result = await probeTranslate(server({ body }), "fake-model", { fetch, now: () => time });
+  assert.deepEqual(result, { ms: 550, reasoning: false });
+  assert.equal(calls.length, 1);
+  const [{ url, init }] = calls;
+  assert.equal(url, "http://127.0.0.1:8317/v1/chat/completions");
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers.Authorization, "Bearer my-key");
+  assert.equal(init.headers["Content-Type"], "application/json");
+  const { messages, ...payload } = JSON.parse(init.body);
+  assert.deepEqual(payload, { model: "fake-model", stream: false, ...body });
+  assert.deepEqual(messages.map(({ role }) => role), ["system", "user"]);
+  assert.ok(messages.every(({ content }) => typeof content === "string" && content.trim()));
+});
+
+test("응답의 추론 필드나 <think>로 추론 여부를 확인한다", async (context) => {
+  const cases = [
+    ["reasoning_content", { content: "번역", reasoning_content: "추론" }, true],
+    ["reasoning", { content: "번역", reasoning: "추론" }, true],
+    ["<think>", { content: "<think>추론</think>번역" }, true],
+    ["빈 추론 필드", { content: "번역", reasoning_content: "", reasoning: "" }, false],
+  ];
+  for (const [name, message, expected] of cases) {
+    await context.test(name, async () => {
+      const result = await probeTranslate(server(), "fake-model", { fetch: jsonFetch(translationReply(message)) });
+      assert.equal(result.reasoning, expected);
+    });
+  }
+});
+
+test("짧은 번역 실패를 상태와 응답 내용에 맞는 오류로 돌려준다", async (context) => {
+  const cases = [
+    ["UNAUTHORIZED", statusFetch(401), /401/],
+    ["ORIGIN_BLOCKED", statusFetch(403), /OLLAMA_ORIGINS/],
+    ["NOT_FOUND", statusFetch(404), /fake-model/],
+    ["HTTP_ERROR", statusFetch(500, "upstream down"), /500.*upstream down/],
+    ["HTTP_ERROR", statusFetch(403, "access denied"), /403.*access denied/],
+    ["BAD_RESPONSE", statusFetch(200, "<!doctype html>")],
+    ["BAD_RESPONSE", jsonFetch(translationReply({ content: null }))],
+  ];
+  for (const [code, fetch, message] of cases) {
+    await context.test(code, async () => {
+      await assert.rejects(() => probeTranslate(server(), "fake-model", { fetch }), { code, ...(message && { message }) });
+    });
+  }
+});
+
+test("번역 응답의 본문을 기다리다 시간이 지나면 TIMEOUT을 돌려준다", async () => {
+  const fetch = async (_url, { signal }) => ({
+    ok: true,
+    json: () => new Promise((resolve, reject) => {
+      // Node의 제한 시간 신호가 올 때까지 테스트 프로세스를 유지한다.
+      const keepAlive = setTimeout(resolve, 1000);
+      signal.addEventListener("abort", () => {
+        clearTimeout(keepAlive);
+        reject(signal.reason);
+      }, { once: true });
+    }),
+  });
+  await assert.rejects(() => probeTranslate(server(), "fake-model", { fetch, timeoutMs: 10 }), { code: "TIMEOUT" });
+});
+
+test("시험 모델은 고른 모델, 카드에 적은 첫 모델, 서버 목록 순으로 찾는다", async (context) => {
+  const selected = { serverId: "proxy", model: "chosen" };
+  const cases = [
+    ["고른 모델", server({ models: ["typed"] }), selected, ["listed"], "chosen"],
+    ["카드에 적은 첫 모델", server({ id: "other", models: ["typed", "next"] }), selected, ["listed"], "typed"],
+    ["서버 목록의 첫 모델", server(), { ...selected, model: "" }, ["listed", "next"], "listed"],
+    ["모델 없음", server(), { ...selected, model: "" }, [], ""],
+  ];
+  for (const [name, entry, choice, listed, expected] of cases) {
+    await context.test(name, () => assert.equal(probeModelFor(entry, { selected: choice }, listed), expected));
+  }
+});
+
+test("추론은 속도와 무관하게 안내하고, 추론이 없으면 3초부터 느리다고 안내한다", async (context) => {
+  for (const [ms, reasoning, expected] of [[400, true, "reasoning"], [4000, true, "reasoning"], [2999, false, "ok"], [3000, false, "slow"]]) {
+    await context.test(expected, () => assert.equal(probeAdvice({ ms, reasoning }), expected));
+  }
+  await context.test("기준 시간 변경", () => assert.equal(probeAdvice({ ms: 1200, reasoning: false }, { slowMs: 1000 }), "slow"));
 });

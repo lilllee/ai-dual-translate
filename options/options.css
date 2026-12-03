@@ -75,6 +75,9 @@ code {
   gap: 10px;
   color: var(--muted);
 }
+.server label small {
+  grid-column: 2;
+}
 .server input,
 .server textarea {
   width: 100%;
@@ -102,8 +105,16 @@ code {
   flex: 1;
 }
 
+.advice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* 연결 확인의 안내가 길어도 단추는 한 줄을 지킨다 */
 .row button,
+.advice button,
 .actions button {
   flex: none;
   white-space: nowrap;

@@ -43,8 +43,14 @@ const server = createServer((req, res) => {
     req.on("end", () => {
       const body = JSON.parse(raw);
       fakeRequests.push({ authorization: req.headers.authorization, body });
-      const paragraphs = body.messages.at(-1).content.split("\n\n%%\n\n").length;
-      const reply = Array.from({ length: paragraphs }, (_, i) => `가짜 번역 (${body.model}) ${i + 1}`).join("\n\n%%\n\n");
+      // 링크·강조 표시(<t1>…</t1>)는 번역문에도 돌려준다: 표시가 빠진 번역은 확장이 기억하지 않는다 (lib/cache.js).
+      const paragraphs = body.messages.at(-1).content.split("\n\n%%\n\n");
+      const reply = paragraphs
+        .map((text, i) => {
+          const tags = [...text.matchAll(/<t(\d+)>/g)].map((match) => `<t${match[1]}>표시 ${match[1]}</t${match[1]}>`).join(" ");
+          return `가짜 번역 (${body.model}) ${i + 1}${tags ? ` ${tags}` : ""}`;
+        })
+        .join("\n\n%%\n\n");
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: reply } }] })}\n\ndata: [DONE]\n\n`);
     });
@@ -68,9 +74,14 @@ try {
   // service worker 가 보내는 번역 요청을 센다.
   await cdp.send("Network.enable", {}, worker);
   const apiRequests = [];
+  const apiInFlight = new Set(); // 아직 답이 오지 않은 번역 요청
   cdp.on((msg) => {
-    if (msg.sessionId === worker && msg.method === "Network.requestWillBeSent") {
-      if (msg.params.request.url.includes("/chat/completions")) apiRequests.push(msg.params.request);
+    if (msg.sessionId !== worker) return;
+    if (msg.method === "Network.requestWillBeSent" && msg.params.request.url.includes("/chat/completions")) {
+      apiRequests.push(msg.params.request);
+      apiInFlight.add(msg.params.requestId);
+    } else if (msg.method === "Network.loadingFinished" || msg.method === "Network.loadingFailed") {
+      apiInFlight.delete(msg.params.requestId);
     }
   });
 
@@ -91,6 +102,11 @@ try {
   check("스타일도 함께 들어간다 (번역문이 새 줄)", earlyStyle === "block", earlyStyle);
   await clickAction(origin + "/early.html"); // 끄기
   await early.close();
+  // 확장은 번역문을 브라우저가 켜져 있는 동안 기억한다 (lib/cache.js). 같은 글을 쓰는 다음 검사에서
+  // 요청 수를 세려면 여기서 받은 번역을 지워야 한다. (끈 뒤에 도착하는 답도 기억되므로 다 올 때까지 기다린다)
+  await waitFor("앞 검사의 번역 요청이 끝남", () => apiInFlight.size === 0, 60000);
+  await sleep(300);
+  await cdp.evaluate(worker, "chrome.storage.session.clear()");
   apiRequests.length = 0;
 
   // ===== 영어 페이지 =====
@@ -478,6 +494,90 @@ try {
   check(
     "안내가 사라지고 배지가 ON 으로 돌아온다 (모델 선택)",
     (await m.eval("!document.querySelector('.dualtr-toast')")) && (await badge(mTab)) === "ON",
+  );
+
+  // ===== 번역 기억, 제목 문맥 =====
+  console.log("\n[10] 새로고침해도 번역을 다시 요청하지 않는다");
+  check(
+    "번역 요청에 페이지 제목이 문맥으로 실린다",
+    !!sent && sent.body.messages[0].content.includes("Dual Translate e2e fixture") && !sent.body.messages.at(-1).content.includes("Dual Translate e2e fixture"),
+    String(sent?.body.messages[0].content.slice(-160)),
+  );
+  const memory = await openPage(origin + "/memory.html");
+  const memoryTab = await tabIdOf(origin + "/memory.html");
+  const memoryText = (id) => memory.eval(`document.querySelector('#${id} .dualtr-wrapper:not(.dualtr-loading)')?.textContent ?? null`);
+  const memoryDone = () => memory.eval("document.querySelectorAll('[data-dualtr-state=done]').length");
+  const memorySettled = () =>
+    memory.eval("document.querySelectorAll('[data-dualtr-state=done]').length > 0 && !document.querySelector('[data-dualtr-state=loading]')");
+  await cdp.evaluate(worker, "chrome.storage.session.clear()"); // 앞 검사에서 같은 글을 번역해 뒀다 → 빈 기억에서 시작
+  fakeRequests.length = 0;
+  await clickAction(origin + "/memory.html");
+  await waitFor("처음 번역", memorySettled, 20000).catch(() => {});
+  const firstRequests = fakeRequests.length;
+  const firstDone = await memoryDone();
+  const firstText = await memoryText("p1");
+  check("처음 켜면 번역을 요청한다", firstRequests > 0 && /가짜 번역/.test(firstText || ""), `${firstRequests}건, ${firstText}`);
+
+  await memory.eval("location.reload()");
+  await waitFor("새로고침", () => memory.eval("document.readyState === 'complete' && !document.querySelector('.dualtr-wrapper')"), 10000);
+  await sleep(500); // content script 가 다시 들어갈 시간
+  await clickAction(origin + "/memory.html");
+  await waitFor("기억한 번역으로 채움", async () => (await memoryDone()) >= firstDone, 20000).catch(() => {});
+  check(
+    "새로고침한 뒤 다시 켜면 요청 없이 같은 번역이 붙는다",
+    fakeRequests.length === firstRequests && (await memoryDone()) === firstDone && (await memoryText("p1")) === firstText,
+    `요청 +${fakeRequests.length - firstRequests}, 블록 ${await memoryDone()}/${firstDone}, ${await memoryText("p1")}`,
+  );
+
+  // 번역이 마음에 들지 않을 때: 팝업의 "다시 번역"은 기억을 버리고 새로 받는다.
+  const memoryPopup = await openPage(popupUrl(memoryTab));
+  const redoShown = await memoryPopup.eval("(() => { const b = document.querySelector('#redo'); return !!b && !b.hidden; })()");
+  check("번역이 켜진 탭의 팝업에 '다시 번역'이 보인다", redoShown === true);
+  // 묶음이 나뉘는 방식은 그때그때 다를 수 있어, 요청 수가 아니라 보낸 문단 수로 견준다.
+  const paragraphsIn = (requests) => requests.reduce((sum, r) => sum + r.body.messages.at(-1).content.split("\n\n%%\n\n").length, 0);
+  const firstParagraphs = paragraphsIn(fakeRequests);
+  const beforeRedo = fakeRequests.length;
+  await memoryPopup.eval("document.querySelector('#redo')?.click()");
+  await memory.front();
+  await waitFor(
+    "다시 번역",
+    async () => paragraphsIn(fakeRequests.slice(beforeRedo)) >= firstParagraphs && (await memorySettled()),
+    20000,
+  ).catch(() => {});
+  check(
+    "'다시 번역'을 누르면 기억을 쓰지 않고 처음처럼 모든 문단을 새로 요청한다",
+    paragraphsIn(fakeRequests.slice(beforeRedo)) === firstParagraphs && (await memoryDone()) === firstDone,
+    `문단 ${firstParagraphs} → ${paragraphsIn(fakeRequests.slice(beforeRedo))}, 블록 ${await memoryDone()}/${firstDone}`,
+  );
+  const offPopup = await openPage(popupUrl(await tabIdOf(origin + "/korean.html")));
+  await clickAction(origin + "/korean.html"); // 끄기
+  await sleep(300);
+  await offPopup.eval("location.reload()");
+  await waitFor("팝업 다시 뜸", () => offPopup.eval("document.readyState === 'complete' && !document.querySelector('#toggle').disabled"), 5000).catch(() => {});
+  check("번역이 꺼진 탭의 팝업에는 '다시 번역'이 없다", (await offPopup.eval("document.querySelector('#redo')?.hidden")) === true);
+
+  // ===== 이미 번역할 언어인 문단 (영어로 번역할 때) =====
+  console.log("\n[11] 영어로 번역할 때: 이미 영어인 문단은 보내지 않는다");
+  await cdp.evaluate(
+    worker,
+    `chrome.storage.local.get('settings').then(({ settings }) => chrome.storage.local.set({ settings: { ...settings, targetLanguage: 'en' } }))`,
+  );
+  const en = await openPage(origin + "/english.html");
+  fakeRequests.length = 0;
+  await clickAction(origin + "/english.html");
+  await waitFor("한국어 문단 번역", () => en.eval("!!document.querySelector('#ko .dualtr-wrapper:not(.dualtr-loading)')"), 20000).catch(() => {});
+  await sleep(1500); // 다른 문단의 요청이 나갈 시간
+  const sentTexts = fakeRequests.map((r) => r.body.messages.at(-1).content).join("\n");
+  check("다른 언어(한국어) 문단은 번역한다", /이미 한국어로/.test(sentTexts) && /가짜 번역/.test((await en.eval("document.querySelector('#ko .dualtr-wrapper')?.textContent")) || ""));
+  check(
+    "이미 영어인 본문 문단은 요청에 없다",
+    !/The service worker is the extension's/.test(sentTexts),
+    sentTexts.slice(0, 300),
+  );
+  check(
+    "영어 문단은 건너뛴 것으로 표시된다",
+    (await en.eval("document.querySelector('#p1').getAttribute('data-dualtr-state')")) === "skipped",
+    String(await en.eval("document.querySelector('#p1').getAttribute('data-dualtr-state')")),
   );
 
   console.log(failures.length ? `\n실패 ${failures.length}건:\n - ${failures.join("\n - ")}` : "\n모든 항목 통과");

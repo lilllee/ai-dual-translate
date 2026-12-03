@@ -185,6 +185,14 @@ header {
   margin: 0 0 6px;
   font-weight: 600;
 }
+/* 앞서 만든 답을 다시 보여 줄 때의 알림: 답과 구분되게 위에 선을 긋는다 */
+.cached {
+  margin: 14px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
 
 .answer > :first-child {
   margin-top: 0;

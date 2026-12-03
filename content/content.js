@@ -4,7 +4,8 @@
   if (globalThis.__dualtrLoaded) return; // 두 번 주입돼도 한 번만 동작
   globalThis.__dualtrLoaded = true;
 
-  const { shouldTranslateText, isNavLike, groupBlocks, isSameText, pickTextColor } = globalThis.__dualtrRules;
+  const { shouldTranslateText, needsLanguageDetection, isDetectedAsTarget, isNavLike, groupBlocks, isSameText, pickTextColor } =
+    globalThis.__dualtrRules;
   const { parseTagged, stripTags } = globalThis.__dualtrRich;
   const { t } = globalThis.__dualtrI18n;
   const IS_TOP = window === window.top;
@@ -81,6 +82,13 @@
         break;
       case "dualtr:resume":
         if (active) resume();
+        break;
+      case "dualtr:redo": // 팝업의 '다시 번역': 기억한 번역을 버리고 처음부터 다시 받는다
+        cache.clear();
+        if (active) {
+          deactivate();
+          apply();
+        }
         break;
     }
   });
@@ -339,7 +347,11 @@
       if (block.getAttribute(STATE) !== "pending") continue;
       prepare(block, entry.boundingClientRect);
     }
-    if (waiting.length > 0 && !flushTimer) flushTimer = setTimeout(flush, config.batch.debounceMs);
+    scheduleFlush();
+  }
+
+  function scheduleFlush() {
+    if (active && waiting.length > 0 && !flushTimer) flushTimer = setTimeout(flush, config.batch.debounceMs);
   }
 
   function prepare(block, rect) {
@@ -352,6 +364,26 @@
       setState(block, "skipped");
       return;
     }
+    // 영어·스페인어처럼 글자 종류로 가릴 수 없는 언어로 번역할 때는, 이미 그 언어인 문단인지 브라우저에 묻는다.
+    // 답을 기다리는 동안 블록은 pending 으로 남는다 (그 사이에 꺼지면 아무것도 하지 않는다).
+    if (!needsLanguageDetection(config.targetLanguage.code) || !chrome.i18n?.detectLanguage) {
+      enqueue(block, text, rect);
+      return;
+    }
+    const startedIn = generation;
+    Promise.resolve()
+      .then(() => chrome.i18n.detectLanguage(text))
+      .catch(() => null) // 감지하지 못하면 지금까지처럼 모델에 보낸다
+      .then((detection) => {
+        if (startedIn !== generation || !active || block.getAttribute(STATE) !== "pending") return;
+        if (isDetectedAsTarget(detection, config.targetLanguage.code)) setState(block, "skipped");
+        else if (paused) setState(block, "failed");
+        else enqueue(block, text, rect);
+        scheduleFlush();
+      });
+  }
+
+  function enqueue(block, text, rect) {
     // 링크·강조가 있으면 번호 표시를 단 원문을 보낸다. 없으면 글자 그대로.
     const rich = toSource(block, text);
     const item = { block, text, source: rich?.source ?? text, elements: rich?.elements ?? null, top: rect.top };
@@ -569,7 +601,12 @@
     const startedAfter = resumes;
     let reply;
     try {
-      reply = await chrome.runtime.sendMessage({ type: "dualtr:translate", texts: group.map((item) => item.source) });
+      // 제목은 문맥으로만 쓰인다 (짧은 문단이 무엇에 관한 글인지 알고 번역되게).
+      reply = await chrome.runtime.sendMessage({
+        type: "dualtr:translate",
+        texts: group.map((item) => item.source),
+        title: document.title,
+      });
     } catch {
       reply = {
         ok: false,

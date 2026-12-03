@@ -54,6 +54,16 @@ body {
   margin-top: 4px;
 }
 
+/* '다시 번역': 켜기/끄기 단추 바로 아래, 오른쪽에 작게 */
+#redo {
+  display: block;
+  margin: 2px 0 0 auto;
+  font-size: 12px;
+}
+#redo[hidden] {
+  display: none;
+}
+
 footer {
   display: flex;
   justify-content: space-between;

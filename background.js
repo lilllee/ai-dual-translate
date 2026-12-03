@@ -4,9 +4,10 @@
 // 아이콘을 누르면 팝업(popup/)이 뜬다: 거기서 켜고 끄고, 번역에 쓸 모델을 고른다. 단축키는 팝업 없이 바로 켜고 끈다.
 import { CONFIG } from "./lib/config.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
+import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { renderMarkdown } from "./lib/render.js";
 import { buildReadMessages } from "./lib/prompts.js";
-import { loadSettings, resolveService, targetLanguageOf } from "./lib/settings.js";
+import { batchFor, loadSettings, resolveService, targetLanguageOf } from "./lib/settings.js";
 import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
 
@@ -23,6 +24,9 @@ const CONTENT_FILES = [
 ];
 const CONTENT_CSS = "content/inject.css";
 const READ_MENUS = { "dualtr-summary": "summary", "dualtr-analysis": "analysis" };
+
+// 번역문·요약을 브라우저가 켜져 있는 동안 기억한다 (메모리에만: 브라우저를 닫으면 사라진다).
+const cache = createCache(chrome.storage.session);
 
 // Shadow DOM 안에는 페이지 스타일시트가 닿지 않아 content script 가 직접 넣어야 한다 → 내용을 건네준다.
 const cssText = fetch(chrome.runtime.getURL(CONTENT_CSS)).then((res) => res.text());
@@ -144,12 +148,27 @@ chrome.runtime.onConnect.addListener((port) => {
       const service = { ...resolveService(settings), requestTimeoutMs: CONFIG.reader.requestTimeoutMs };
       const language = targetLanguageOf(settings);
       post({ type: "model", model: service.model, language: language.code }); // 답을 어느 언어로 쓰는지도 알려 준다 (줄바꿈·글꼴)
+      // 글의 첫 답(요약·분석)은 기억해 둔다: 같은 글을 다시 열면 모델에 묻지 않고 바로 보여 준다.
+      // 이어 묻는 질문의 답은 기억하지 않는다. '다시 만들기'(fresh)는 기억을 쓰지 않고 새로 받아 덮어쓴다.
+      const key = request.thread?.length ? null : await readKey(service, language, request);
+      if (key && !request.fresh) {
+        const [saved] = await cache.getMany([key]);
+        if (typeof saved === "string" && saved.trim()) {
+          post({ type: "delta", text: saved });
+          post({ type: "done", cached: true });
+          return;
+        }
+      }
       const content = await chat(buildReadMessages(request, language.name), service, {
         signal: controller.signal,
         onDelta: (text) => post({ type: "delta", text }),
       });
-      if (content.trim()) post({ type: "done" });
-      else post({ type: "error", code: "BAD_RESPONSE", message: t("errEmptyAnswer") });
+      if (!content.trim()) {
+        post({ type: "error", code: "BAD_RESPONSE", message: t("errEmptyAnswer") });
+        return;
+      }
+      if (key) await cache.setMany([[key, content]]);
+      post({ type: "done" });
     } catch (err) {
       post({ type: "error", code: err.code || "UNKNOWN", message: err.message || String(err) });
     }
@@ -157,9 +176,17 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 // 팝업에서 고른 서버·모델, 설정 화면에서 고른 언어로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
-async function translate(texts) {
+// 기억하고 있는 문단은 서버에 다시 묻지 않는다 (새로고침, 같은 글을 다시 열 때).
+// title: 그 페이지의 제목. 번역의 문맥으로만 쓰인다.
+async function translate(texts, { title } = {}) {
   const settings = await loadSettings();
-  return translateTexts(texts, { service: resolveService(settings), targetLanguage: targetLanguageOf(settings) });
+  const service = resolveService(settings);
+  const targetLanguage = targetLanguageOf(settings);
+  return translateWithCache(texts, {
+    cache,
+    keyOf: (text) => translationKey(service, targetLanguage, text),
+    translate: (missing) => translateTexts(missing, { service, targetLanguage, title }),
+  });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -169,7 +196,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       Promise.all([cssText, panelCssText, loadSettings()]).then(([css, panelCss, settings]) =>
         sendResponse({
           targetLanguage: targetLanguageOf(settings),
-          batch: CONFIG.batch,
+          batch: batchFor(settings),
           rules: CONFIG.rules,
           reader: CONFIG.reader,
           css,
@@ -184,7 +211,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case "dualtr:translate":
-      translate(message.texts).then(
+      translate(message.texts, { title: message.title }).then(
         (translations) => sendResponse({ ok: true, translations }),
         (err) =>
           sendResponse({
@@ -218,6 +245,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "dualtr:toggleTab":
       toggleTab(message.tabId).then(sendResponse);
+      return true;
+
+    case "dualtr:redo": // 팝업의 '다시 번역': 기억한 번역을 버리고 이 탭을 처음부터 다시 번역한다
+      cache.clear(PREFIXES.translation).then(() => {
+        broadcast(message.tabId, { type: "dualtr:redo" });
+        setBadge(message.tabId, { active: true, paused: false });
+        sendResponse({ ok: true });
+      });
       return true;
 
     case "dualtr:renderMarkdown": // 읽기 패널이 답(Markdown)을 HTML 로 바꿔 달라고 한다
