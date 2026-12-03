@@ -11,7 +11,7 @@
   // 블록 상태: pending(화면에 들어오길 기다림) → loading → done | failed, 또는 skipped(번역 대상 아님)
   const STATE = "data-dualtr-state";
   const UNCLAMP = "data-dualtr-unclamp";
-  const OWN = ".dualtr-wrapper, .dualtr-toast, .dualtr-style";
+  const OWN = ".dualtr-wrapper, .dualtr-toast, .dualtr-style, .dualtr-panel-host"; // 읽기 패널(panel.js)도 우리 것
   const HEADING = "h1, h2, h3, h4, h5, h6, [role=heading]";
   const EXCLUDE = [
     "nav", "button", "select", "option", "textarea", "input", "pre", "code", "kbd", "samp",

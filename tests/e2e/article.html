@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>How service workers stay alive — Example Engineering Blog</title>
+    <style>
+      body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
+      .site-header, .site-footer { padding: 12px 24px; background: #f0f0f0; }
+      .layout { display: flex; gap: 32px; max-width: 1000px; margin: 0 auto; padding: 24px; }
+      main { flex: 1; min-width: 0; }
+      .sidebar { width: 220px; }
+      .sr-only { display: none; }
+    </style>
+    <script>
+      // 페이지의 단축키: 패널 안에서 누른 키가 여기까지 새면 안 된다.
+      window.__pageKeys = [];
+      document.addEventListener("keydown", (event) => window.__pageKeys.push(event.key));
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <strong>Example Engineering Blog NAVMARK</strong>
+      <nav>
+        <a href="/">Home NAVMARK</a> <a href="/archive">Archive</a> <a href="/about">About the team behind this publication</a>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <main>
+        <article>
+          <header>
+            <h1 id="post-title">How service workers stay alive</h1>
+            <p class="byline">By Dana Reyes, published in March</p>
+          </header>
+
+          <p id="b1">
+            BODYMARK1 A service worker is the part of a browser extension that reacts to events. It starts when an event
+            arrives and the browser shuts it down again once it has been idle for about thirty seconds.
+          </p>
+          <p id="b2">
+            That short life surprises people who are used to background pages. Any state kept in a global variable is
+            gone the next time the worker starts, so <strong>state has to live in storage</strong>, not in memory.
+          </p>
+
+          <h2>What keeps a worker running</h2>
+          <p id="b3">
+            BODYMARK2 Three things extend the life of a worker: an event that is still being handled, an open message
+            port, and a network request whose response has started to arrive.
+          </p>
+          <ul>
+            <li>LISTMARK An active fetch counts only after the first byte of the response.</li>
+            <li>A long-lived port keeps the worker alive for as long as messages keep flowing.</li>
+          </ul>
+
+          <pre><code>CODEMARK chrome.runtime.onConnect.addListener((port) => {
+  port.onMessage.addListener(handle);
+});</code></pre>
+
+          <blockquote>QUOTEMARK Treat the worker as something that may vanish between any two lines of your code.</blockquote>
+
+          <h2>What to do about it</h2>
+          <p id="b4">
+            BODYMARK3 Stream long responses instead of waiting for them, write state to storage as soon as it changes,
+            and never assume a timer set in the worker will fire. Following those three rules removes most of the
+            mysterious failures that people report after moving an extension to the new platform.
+          </p>
+          <p class="sr-only">HIDDENMARK This sentence is hidden with display none and must not be read as article text.</p>
+
+          <footer>Filed under platform notes FOOTMARK and tagged with a handful of keywords that mean little.</footer>
+        </article>
+
+        <section id="comments" class="comments-area">
+          <h2>Comments</h2>
+          <p>COMMENTMARK First! I disagree with everything here and I am going to explain why at considerable length.</p>
+          <p>COMMENTMARK Great post, this is exactly the problem that I ran into last week while porting my own extension.</p>
+          <p>COMMENTMARK Could you write a follow-up that covers offscreen documents and alarms in the same level of detail?</p>
+        </section>
+      </main>
+
+      <aside class="sidebar">
+        <h2>Related posts SIDEMARK</h2>
+        <ul>
+          <li><a href="/a">SIDEMARK Ten things nobody told you about manifest version three and its many restrictions</a></li>
+          <li><a href="/b">SIDEMARK A long title about content scripts that takes up plenty of space in the sidebar</a></li>
+        </ul>
+        <p>SIDEMARK Subscribe to the newsletter to get every new article delivered to your inbox the moment it is published.</p>
+      </aside>
+    </div>
+
+    <footer class="site-footer">FOOTMARK Copyright Example Engineering. All rights reserved. Terms of service and privacy policy.</footer>
+  </body>
+</html>

@@ -13,6 +13,13 @@ body {
   border-color: var(--line);
 }
 
+.reader {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .server {
   border: 1px solid var(--line);
   border-radius: 8px;

@@ -123,9 +123,12 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
         .catch(() => {});
     });
 
-    const attachPage = async (targetId) => {
+    // url 을 주면 그 주소로 넘어간 뒤까지 기다린다: 새 탭은 잠깐 빈 페이지(about:blank)였다가 넘어가는데,
+    // 그 빈 페이지도 "다 뜬" 상태라서 그것만 보면 넘어가기 전에 검사가 시작될 수 있다.
+    const attachPage = async (targetId, url) => {
       const session = await cdp.attach(targetId);
-      await waitFor("페이지 로드", () => cdp.evaluate(session, "document.readyState === 'complete'"));
+      const arrived = url && url !== "about:blank" ? " && location.href !== 'about:blank'" : "";
+      await waitFor("페이지 로드", () => cdp.evaluate(session, "document.readyState === 'complete'" + arrived).catch(() => false));
       const front = () => {
         currentSession = session;
         return cdp.send("Page.bringToFront", {}, session);
@@ -175,7 +178,7 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
       } finally {
         creating--;
       }
-      const page = await attachPage(targetId);
+      const page = await attachPage(targetId, url);
       await sleep(500); // document_idle 에 content script 가 들어갈 시간
       return page;
     };
@@ -191,12 +194,31 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
           return tab.id;
         })()`,
       );
+    // 다른 단축키 명령 (summarize-page 등), 페이지 우클릭 메뉴와 같은 경로.
+    const command = (name, urlPrefix) =>
+      cdp.evaluate(
+        worker,
+        `(async () => {
+          const [tab] = await chrome.tabs.query({ url: ${JSON.stringify(urlPrefix)} + "*" });
+          chrome.commands.onCommand.dispatch(${JSON.stringify(name)}, tab);
+          return tab.id;
+        })()`,
+      );
+    const contextMenu = (menuItemId, urlPrefix) =>
+      cdp.evaluate(
+        worker,
+        `(async () => {
+          const [tab] = await chrome.tabs.query({ url: ${JSON.stringify(urlPrefix)} + "*" });
+          chrome.contextMenus.onClicked.dispatch({ menuItemId: ${JSON.stringify(menuItemId)} }, tab);
+          return tab.id;
+        })()`,
+      );
     const tabIdOf = (urlPrefix) =>
       cdp.evaluate(worker, `chrome.tabs.query({ url: ${JSON.stringify(urlPrefix)} + "*" }).then(([tab]) => tab?.id)`);
     const badge = (tabId) => cdp.evaluate(worker, `chrome.action.getBadgeText({ tabId: ${tabId} })`);
     const popupUrl = (tabId) => `chrome-extension://${extensionId}/popup/popup.html?tabId=${tabId}`;
 
-    return { cdp, product, worker, openPage, initialPage, clickAction, tabIdOf, popupUrl, badge, close };
+    return { cdp, product, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, badge, close };
   } catch (err) {
     await close();
     throw err;

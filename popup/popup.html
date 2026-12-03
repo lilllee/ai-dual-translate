@@ -10,12 +10,17 @@
     <button id="toggle" type="button" class="primary" disabled>…</button>
     <p id="note" class="note" hidden></p>
 
-    <h2>번역 모델</h2>
+    <div class="reader">
+      <button id="summary" type="button">이 글 요약</button>
+      <button id="analysis" type="button">이 글 분석</button>
+    </div>
+
+    <h2>모델</h2>
     <div id="servers"></div>
 
     <footer>
       <button id="settings" type="button" class="link">서버 설정</button>
-      <span class="hint">단축키 Alt+A: 바로 켜기/끄기</span>
+      <span class="hint">Alt+A 번역 · Alt+S 요약</span>
     </footer>
 
     <script type="module" src="popup.js"></script>

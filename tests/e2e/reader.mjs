@@ -1,0 +1,559 @@
+// 읽기 패널(지금 보는 글 요약 · 분석)을 실제 브라우저에서 검사한다.
+// 모델은 이 파일 안의 가짜 OpenAI 호환 서버가 맡는다 (무엇을 보냈는지 확인하려고).
+// 마지막 단계만 config.local.json 의 실제 서버를 쓴다. 그 파일이 없으면 그 단계는 건너뛴다.
+//   npm run test:e2e:reader
+//   BROWSER="C:\...\chrome.exe" HEADED=1 npm run test:e2e:reader
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { launch, sleep, waitFor } from "./harness.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const LOCAL_CONFIG = join(HERE, "../../config.local.json");
+const REAL = existsSync(LOCAL_CONFIG) ? JSON.parse(readFileSync(LOCAL_CONFIG, "utf8")).servers[0] : null;
+
+const failures = [];
+function check(name, ok, detail = "") {
+  console.log(`${ok ? "  ✔" : "  ✖"} ${name}${ok || detail === "" ? "" : `  →  ${detail}`}`);
+  if (!ok) failures.push(name);
+}
+
+// ---------- 가짜 모델 서버 + 검사용 페이지 ----------
+
+const PAGES = ["article.html", "article-div.html", "article-frame.html", "article-old.html", "empty.html"];
+const readRequests = []; // 읽기 패널이 보낸 요청
+const translateRequests = [];
+
+// 일부러 Markdown 한가운데서 끊어 보낸다 (쓰는 도중의 화면도 깨지지 않아야 한다).
+const answerChunks = (mode, model, n) => [
+  "## 한 줄 ",
+  `요약\n\n가짜 ${mode === "analysis" ? "분석" : "요약"} ${n}번째 답 (${model}).\n\n## 핵`,
+  "심\n\n- **서비스 ",
+  "워커**는 `이벤트`에 깨어난다\n",
+  '- 둘째 항목 <img src=x onerror="window.__xss=1"> <script>window.__xss=1</script>\n',
+  "  - 안쪽 항목\n\n",
+  "[문서](https://example.com/doc) 와 [나쁜 링크](javascript:window.__xss=1)\n\n```\nconst a = 1;\n```\n",
+];
+
+const server = createServer((req, res) => {
+  const path = req.url.split("?")[0];
+  if (path === "/v1/models") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ object: "list", data: [{ id: "fake-gpt" }, { id: "fake-mini" }] }));
+  }
+  if (path === "/v1/chat/completions") {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", async () => {
+      const body = JSON.parse(raw);
+      const send = (content) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+
+      if (!body.messages[0].content.startsWith("You help a reader")) {
+        // 번역 요청
+        translateRequests.push(body);
+        const paragraphs = body.messages.at(-1).content.split("\n\n%%\n\n").length;
+        send(Array.from({ length: paragraphs }, (_, i) => `가짜 번역 ${i + 1}`).join("\n\n%%\n\n"));
+        return res.end("data: [DONE]\n\n");
+      }
+
+      const first = body.messages[1].content;
+      const last = body.messages.at(-1).content;
+      const entry = {
+        body,
+        first,
+        mode: /Analyze the article/.test(first) ? "analysis" : "summary",
+        authorization: req.headers.authorization,
+        closedEarly: false,
+      };
+      readRequests.push(entry);
+      res.on("close", () => (entry.closedEarly = !res.writableEnded));
+
+      let chunks;
+      let delay = 120;
+      if (first.includes("LONG0 ")) {
+        // 화면보다 훨씬 긴 답
+        chunks = Array.from({ length: 30 }, (_, i) => `긴 답의 ${i + 1}번째 문단입니다. 패널 높이를 넘기려고 같은 말을 여러 번 되풀이합니다. 같은 말을 여러 번 되풀이합니다.\n\n`);
+        delay = 30;
+      } else if (body.messages.length === 2) {
+        chunks = answerChunks(entry.mode, body.model, readRequests.filter((r) => r.mode === entry.mode && r.body.messages.length === 2).length);
+      } else if (last.includes("천천히")) {
+        chunks = Array.from({ length: 40 }, (_, i) => `조각${i + 1} `);
+        delay = 250;
+      } else {
+        chunks = ["이어 묻기에 ", `대한 답: ${last}`];
+      }
+      for (const chunk of chunks) {
+        if (res.destroyed) return;
+        send(chunk);
+        await sleep(delay);
+      }
+      res.end("data: [DONE]\n\n");
+    });
+    return;
+  }
+  const name = PAGES.find((page) => path === `/${page}`);
+  if (!name) {
+    res.writeHead(404);
+    return res.end();
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(readFileSync(join(HERE, name)));
+});
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+// 아무도 듣지 않는 주소: 잠깐 열었다 닫은 포트
+const deadOrigin = await new Promise((ok) => {
+  const temp = createServer().listen(0, "127.0.0.1", () => {
+    const { port } = temp.address();
+    temp.close(() => ok(`http://127.0.0.1:${port}`));
+  });
+});
+
+let browser;
+let exitCode = 1;
+let current = null; // 중단됐을 때 상태를 볼 페이지
+try {
+  browser = await launch({ initialUrl: origin + "/article.html?early" });
+  const { cdp, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl } = browser;
+  console.log(`브라우저: ${browser.product}`);
+
+  const servers = [
+    { id: "fake", name: "가짜 프록시", baseUrl: origin + "/v1", apiKey: "test-key", body: {}, models: ["fake-gpt", "fake-mini"] },
+    { id: "dead", name: "꺼진 서버", baseUrl: deadOrigin + "/v1", apiKey: "", body: {}, models: ["ghost-model"] },
+    ...(REAL ? [REAL] : []),
+  ];
+  const selectModel = (serverId, model) =>
+    cdp.evaluate(worker, `chrome.storage.local.set({ settings: ${JSON.stringify({ servers, selected: { serverId, model } })} })`);
+  await selectModel("fake", "fake-gpt");
+
+  // 패널 안(shadow root)을 들여다보는 도우미
+  const ROOT = "document.querySelector('.dualtr-panel-host')?.shadowRoot";
+  const reader = (page) => {
+    const q = (expr) => page.eval(`(() => { const root = ${ROOT}; if (!root) return null; return ${expr}; })()`);
+    return {
+      q,
+      isOpen: () => page.eval(`!!${ROOT}`),
+      selected: () => q("root.querySelector('[role=tab][aria-selected=true]')?.dataset.mode"),
+      states: () => q("[...root.querySelectorAll('.answer')].map((a) => a.dataset.state)"),
+      text: () => q("root.querySelector('.thread').innerText"),
+      againLabel: () => q("root.querySelector('.again').textContent"),
+      click: (selector) => q(`(root.querySelector(${JSON.stringify(selector)}).click(), true)`),
+      done: (count = 1) =>
+        waitFor(
+          "답 완성",
+          async () => {
+            const states = (await q("[...root.querySelectorAll('.answer')].map((a) => a.dataset.state)")) || [];
+            return states.length >= count && states.every((state) => state !== "streaming");
+          },
+          30000,
+        ),
+    };
+  };
+  const key = async (page, key, code, vk, text) => {
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk, ...(text ? { text } : {}) }, page.session);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk }, page.session);
+  };
+  const step = async (title, page) => {
+    console.log(`\n${title}`);
+    if (page) {
+      current = page;
+      await page.front();
+    }
+  };
+
+  // ===== [1] 단축키로 열기 =====
+  const url = origin + "/article.html?main";
+  const p = await openPage(url);
+  const r = reader(p);
+  await step("[1] 단축키(Alt+S)로 요약 열기", p);
+  check("열기 전에는 패널이 없다", !(await r.isOpen()));
+  await command("summarize-page", url);
+  await waitFor("패널 열림", () => r.isOpen(), 10000);
+  check("패널이 열리고 '요약'이 골라져 있다", (await r.selected()) === "summary", await r.selected());
+  const streamingSeen = await waitFor("쓰는 중", async () => ((await r.states()) || []).includes("streaming"), 10000).catch(() => false);
+  check("답을 받는 동안 '쓰는 중' 상태다", !!streamingSeen);
+  const partial = await r.q("root.querySelector('.answer').innerText.length");
+  check("답이 오는 대로 화면에 쓴다 (끝나기 전에 글이 보인다)", (await r.states())?.[0] !== "streaming" || partial > 0, String(partial));
+  check("받는 동안 단추는 '중지'다", (await r.states())?.[0] !== "streaming" || (await r.againLabel()) === "중지", await r.againLabel());
+  await r.done();
+  check("다 받으면 '다시 만들기'로 돌아온다", (await r.againLabel()) === "다시 만들기", await r.againLabel());
+  check("쓰는 모델 이름이 보인다", (await r.q("root.querySelector('.model').textContent")) === "fake-gpt");
+  check("글 제목이 보인다", (await r.q("root.querySelector('.title').textContent")) === "How service workers stay alive");
+  check("읽은 본문 길이가 보인다", /^본문 [\d,]+자$/.test(await r.q("root.querySelector('.meta').textContent")), await r.q("root.querySelector('.meta').textContent"));
+  const box = await r.q("(() => { const b = root.querySelector('.panel').getBoundingClientRect(); return { right: Math.round(innerWidth - b.right), top: Math.round(b.top), height: Math.round(b.height), width: Math.round(b.width), vh: innerHeight }; })()");
+  check("패널은 화면 오른쪽에 위에서 아래까지 붙는다", box.right === 0 && box.top === 0 && box.height === box.vh && box.width === 420, JSON.stringify(box));
+
+  // ===== [2] 무엇을 보냈나 =====
+  await step("[2] 모델에게 보낸 글", p);
+  const sent = readRequests[0];
+  check("요청은 한 번만 나갔다", readRequests.length === 1, String(readRequests.length));
+  check("고른 모델과 그 서버의 키로 보낸다", sent.body.model === "fake-gpt" && sent.authorization === "Bearer test-key", `${sent.body.model} ${sent.authorization}`);
+  check("스트리밍으로 요청한다", sent.body.stream === true);
+  check("제목을 보낸다", sent.first.includes("Title: How service workers stay alive"));
+  const included = ["BODYMARK1", "BODYMARK2", "BODYMARK3", "LISTMARK", "CODEMARK", "QUOTEMARK", "state has to live in storage"];
+  check("본문 문단·목록·코드·인용을 모두 보낸다", included.every((mark) => sent.first.includes(mark)), included.filter((mark) => !sent.first.includes(mark)).join(","));
+  const excluded = ["NAVMARK", "SIDEMARK", "COMMENTMARK", "FOOTMARK", "HIDDENMARK"];
+  check("메뉴·사이드바·댓글·바닥글·숨은 글은 보내지 않는다", excluded.every((mark) => !sent.first.includes(mark)), excluded.filter((mark) => sent.first.includes(mark)).join(","));
+  check("소제목과 목록에 표시를 붙인다", sent.first.includes("## What keeps a worker running") && sent.first.includes("- LISTMARK"));
+  check("요약을 시킨다", sent.mode === "summary" && /Summarize/.test(sent.first));
+  check("한국어로 답하라고 한다", /Korean/.test(sent.body.messages[0].content));
+
+  // ===== [3] 답 그리기 =====
+  await step("[3] 답을 화면에 그리기", p);
+  const drawn = await r.q(`({
+    headings: [...root.querySelectorAll('.answer h3')].map((h) => h.textContent),
+    strong: root.querySelector('.answer li strong')?.textContent ?? null,
+    inlineCode: root.querySelector('.answer li code')?.textContent ?? null,
+    nested: root.querySelector('.answer li[data-depth="1"]')?.textContent ?? null,
+    pre: root.querySelector('.answer pre')?.textContent ?? null,
+    links: [...root.querySelectorAll('.answer a')].map((a) => a.getAttribute('href') + '|' + a.target + '|' + a.rel),
+    injected: root.querySelectorAll('.answer img, .answer script').length,
+    rawTag: root.querySelector('.answer').textContent.includes('<img src=x'),
+  })`);
+  check("제목이 제목으로 그려진다", JSON.stringify(drawn.headings) === JSON.stringify(["한 줄 요약", "핵심"]), JSON.stringify(drawn.headings));
+  check("굵은 글씨·코드·안쪽 목록·코드 블록이 그려진다", drawn.strong === "서비스 워커" && drawn.inlineCode === "이벤트" && drawn.nested === "안쪽 항목" && drawn.pre === "const a = 1;", JSON.stringify(drawn));
+  check("링크는 새 탭으로 열리고, http 가 아닌 주소는 링크가 되지 않는다", drawn.links.length === 1 && drawn.links[0] === "https://example.com/doc|_blank|noopener noreferrer", JSON.stringify(drawn.links));
+  check("답에 든 태그는 글자로만 보인다 (실행되지 않는다)", drawn.injected === 0 && drawn.rawTag && (await p.eval("window.__xss === undefined")), JSON.stringify(drawn));
+
+  // ===== [4] 분석 =====
+  await step("[4] 분석 탭", p);
+  await r.click("[data-mode=analysis]");
+  await waitFor("분석 요청", () => readRequests.length === 2, 10000).catch(() => {});
+  await r.done();
+  check("분석을 누르면 분석을 시킨다", readRequests[1]?.mode === "analysis" && /Analyze/.test(readRequests[1].first), readRequests[1]?.mode);
+  check("같은 글을 보낸다", readRequests[1]?.first.includes("BODYMARK1"));
+  check("분석 답이 보인다", /가짜 분석 1번째 답/.test(await r.text()), await r.text());
+  await r.click("[data-mode=summary]");
+  await sleep(600);
+  check("요약으로 돌아가면 받아 둔 답을 보여 준다 (다시 묻지 않는다)", /가짜 요약 1번째 답/.test(await r.text()) && readRequests.length === 2, `${readRequests.length}`);
+
+  // ===== [5] 이어 묻기 =====
+  await step("[5] 이어 묻기 (키보드로)", p);
+  await p.eval("window.__pageKeys.length = 0");
+  check("묻기 전에는 '묻기' 단추가 꺼져 있다", await r.q("root.querySelector('.ask button').disabled"));
+  await r.q("(root.querySelector('textarea').focus(), true)");
+  await key(p, "j", "KeyJ", 74, "j");
+  await cdp.send("Input.insertText", { text: " 는 무슨 뜻인가요?" }, p.session);
+  check("입력한 글이 질문 칸에 들어간다", (await r.q("root.querySelector('textarea').value")) === "j 는 무슨 뜻인가요?", await r.q("root.querySelector('textarea').value"));
+  await key(p, "Enter", "Enter", 13, "\r");
+  await waitFor("이어 묻기 요청", () => readRequests.length === 3, 10000).catch(() => {});
+  await r.done(2);
+  const follow = readRequests[2];
+  check("Enter 로 질문을 보낸다", !!follow);
+  check(
+    "앞선 답과 질문을 함께 보낸다",
+    JSON.stringify(follow?.body.messages.map((m) => m.role)) === JSON.stringify(["system", "user", "assistant", "user"]) &&
+      follow.body.messages[2].content.includes("가짜 요약 1번째 답") &&
+      follow.body.messages[3].content === "j 는 무슨 뜻인가요?",
+    JSON.stringify(follow?.body.messages.slice(2)),
+  );
+  check("글도 다시 보낸다", follow?.first.includes("BODYMARK1"));
+  check("질문과 답이 차례로 보인다", (await r.q("root.querySelector('.question')?.textContent")) === "j 는 무슨 뜻인가요?" && /이어 묻기에 대한 답: j 는 무슨 뜻인가요\?/.test(await r.text()), await r.text());
+  check("질문 칸이 비워진다", (await r.q("root.querySelector('textarea').value")) === "");
+  check("패널에서 누른 키가 페이지의 단축키로 새지 않는다", (await p.eval("window.__pageKeys.length")) === 0, await p.eval("JSON.stringify(window.__pageKeys)"));
+
+  // ===== [6] 중지 · 다시 만들기 · 복사 =====
+  await step("[6] 중지, 다시 만들기, 복사", p);
+  await r.q("(() => { const t = root.querySelector('textarea'); t.value = '천천히 답해 주세요'; t.dispatchEvent(new Event('input', { bubbles: true })); root.querySelector('.ask button').click(); return true; })()");
+  await waitFor("천천히 오는 답", async () => /조각2/.test((await r.text()) || ""), 15000).catch(() => {});
+  check("답을 받는 중에는 이어 물을 수 없다", await r.q("root.querySelector('.ask button').disabled"));
+  await r.click(".again"); // 지금은 '중지'
+  await sleep(1500);
+  const stopped = readRequests[3];
+  const afterStop = await r.text();
+  check("중지를 누르면 받던 데서 멈춘다", (await r.states())?.every((state) => state === "done") && /조각2/.test(afterStop) && !/조각40/.test(afterStop), JSON.stringify(await r.states()));
+  check("서버로 가던 요청도 끊는다", stopped?.closedEarly === true, String(stopped?.closedEarly));
+  await sleep(800);
+  check("멈춘 뒤에는 글이 더 늘지 않는다", (await r.text()) === afterStop);
+
+  await cdp.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"], origin }).catch(() => {});
+  await p.front();
+  await r.click(".copy");
+  await waitFor("복사 알림", async () => (await r.q("root.querySelector('.copy').textContent")) === "복사했습니다", 5000).catch(() => {});
+  check("복사하면 알려 준다", (await r.q("root.querySelector('.copy').textContent")) === "복사했습니다");
+  const clip = await p.eval("navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)");
+  check("마지막 답이 Markdown 그대로 복사된다", /^조각1 조각2/.test(clip), clip.slice(0, 80));
+
+  await r.click(".again"); // '다시 만들기'
+  await waitFor("다시 만들기 요청", () => readRequests.length === 5, 10000).catch(() => {});
+  await r.done();
+  check("다시 만들기는 처음부터 새로 받는다", readRequests[4]?.body.messages.length === 2 && /가짜 요약 2번째 답/.test(await r.text()), await r.text());
+  check("앞선 질문과 답은 지운다", (await r.states())?.length === 1 && (await r.q("root.querySelectorAll('.question').length")) === 0);
+
+  // ===== [7] 닫기 · 다시 열기 =====
+  await step("[7] 닫기와 다시 열기", p);
+  await r.click(".close");
+  check("✕ 로 닫힌다", !(await r.isOpen()));
+  check("닫으면 페이지에 아무것도 남지 않는다", (await p.eval("document.querySelectorAll('.dualtr-panel-host').length")) === 0);
+  await command("summarize-page", url);
+  await waitFor("다시 열림", () => r.isOpen(), 10000);
+  await sleep(600);
+  check("다시 열면 받아 둔 답이 그대로 있다 (다시 묻지 않는다)", /가짜 요약 2번째 답/.test(await r.text()) && readRequests.length === 5, String(readRequests.length));
+  await key(p, "Escape", "Escape", 27);
+  check("Esc 로 닫힌다", !(await r.isOpen()));
+  check("Esc 도 페이지로 새지 않는다", (await p.eval("window.__pageKeys.length")) === 0, await p.eval("JSON.stringify(window.__pageKeys)"));
+
+  // ===== [8] 팝업 · 우클릭 메뉴 =====
+  await step("[8] 팝업 단추와 우클릭 메뉴로 열기", p);
+  const tabId = await tabIdOf(url);
+  const popup = await openPage(popupUrl(tabId));
+  check("팝업에 요약·분석 단추가 있다", (await popup.eval("[document.querySelector('#summary')?.textContent, document.querySelector('#analysis')?.textContent].join('/')")) === "이 글 요약/이 글 분석");
+  await popup.eval("(document.querySelector('#analysis').click(), true)");
+  await waitFor("팝업에서 연 패널", () => r.isOpen(), 10000).catch(() => {});
+  check("팝업의 '이 글 분석'으로 패널이 분석 탭으로 열린다", (await r.selected()) === "analysis", String(await r.selected()));
+  await popup.close().catch(() => {}); // 팝업은 스스로 닫힌다 (탭으로 열었을 때는 남을 수 있다)
+  await p.front();
+  await r.click(".close");
+
+  const menus = await cdp.evaluate(worker, "Promise.all(['dualtr-summary', 'dualtr-analysis'].map((id) => chrome.contextMenus.update(id, {}).then(() => true, () => false)))");
+  check("우클릭 메뉴에 두 항목이 등록돼 있다", menus.every(Boolean), JSON.stringify(menus));
+  await contextMenu("dualtr-summary", url);
+  await waitFor("우클릭 메뉴로 연 패널", () => r.isOpen(), 10000).catch(() => {});
+  check("우클릭 메뉴의 '이 글 요약'으로 열린다", (await r.selected()) === "summary", String(await r.selected()));
+  await command("analyze-page", url);
+  await sleep(500);
+  check("열려 있을 때 분석 명령을 주면 분석 탭으로 바뀐다 (패널은 하나)", (await r.selected()) === "analysis" && (await p.eval("document.querySelectorAll('.dualtr-panel-host').length")) === 1);
+  await p.close();
+
+  // ===== [9] 번역과 함께 =====
+  const tUrl = origin + "/article.html?translated";
+  const t = await openPage(tUrl);
+  const tr = reader(t);
+  await step("[9] 번역이 켜진 글에서", t);
+  await clickAction(tUrl);
+  await waitFor("번역", () => t.eval("/가짜 번역/.test(document.querySelector('#b1 .dualtr-wrapper:not(.dualtr-loading)')?.textContent ?? '')"), 20000);
+  const before = readRequests.length;
+  await command("summarize-page", tUrl);
+  await waitFor("패널", () => tr.isOpen(), 10000);
+  await tr.done();
+  const withTranslation = readRequests[before];
+  check("원문만 보내고, 붙여 둔 번역문은 보내지 않는다", withTranslation?.first.includes("BODYMARK1") && !withTranslation.first.includes("가짜 번역"), withTranslation?.first.slice(0, 300));
+  await sleep(1500);
+  check(
+    "패널 안의 글은 번역 대상이 아니다",
+    (await tr.q("root.querySelectorAll('.dualtr-wrapper, [data-dualtr-state]').length")) === 0 &&
+      translateRequests.every((body) => !body.messages.at(-1).content.includes("가짜 요약")),
+  );
+  check("패널을 열어도 붙어 있던 번역문은 그대로다", await t.eval("/가짜 번역/.test(document.querySelector('#b3 .dualtr-wrapper')?.textContent ?? '')"));
+  await t.close();
+
+  // ===== [10] 여러 모양의 페이지 =====
+  const dUrl = origin + "/article-div.html";
+  const d = await openPage(dUrl);
+  await step("[10] 의미 태그가 없는 블로그 (div 뿐)", d);
+  let n = readRequests.length;
+  await command("summarize-page", dUrl);
+  await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
+  const div = readRequests[n];
+  check("본문 문단을 찾아 보낸다", ["DIVMARK1", "DIVMARK2", "DIVMARK3"].every((mark) => div?.first.includes(mark)), div?.first.slice(0, 200));
+  check("메뉴·댓글·사이드바는 보내지 않는다", ["MENUMARK", "REPLYMARK", "ASIDEMARK"].every((mark) => !div?.first.includes(mark)), div?.first);
+  check("제목은 페이지 정보(og:title)에서 가져온다", div?.first.includes("Title: Notes on batching requests\n"), div?.first.slice(0, 80));
+  await d.close();
+
+  const oUrl = origin + "/article-old.html";
+  const o = await openPage(oUrl);
+  await step("     옛날식 페이지 (표, br 로 나눈 문단, 줄마다 나뉜 코드)", o);
+  n = readRequests.length;
+  await command("summarize-page", oUrl);
+  await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
+  const old = readRequests[n]?.first ?? "";
+  check("br 두 개로 나눈 문단을 따로 보낸다", /BRMARK1[^\n]+\n\nBRMARK2[^\n]+\n\nBRMARK3/.test(old), old.slice(0, 400));
+  check("br 하나는 같은 문단으로 잇는다", /BRMARK3 A short line LINEMARK that continues/.test(old), old);
+  check("코드 블록은 줄을 살려 한 덩어리로 보낸다", old.includes("```\nCODELINE1 first();\nCODELINE2 second();\nCODELINE3 third();\n```"), old);
+  check("코드 뒤의 글도 이어서 보낸다", old.includes("BRMARK4"));
+  check("사이트 이름이 아니라 글 제목을 제목으로 삼는다", old.includes("Title: Why plain pages last\n"), old.slice(0, 80));
+  await o.close();
+
+  const fUrl = origin + "/article-frame.html";
+  const f = await openPage(fUrl);
+  const fr = reader(f);
+  await step("     본문이 iframe 안에 있는 블로그", f);
+  n = readRequests.length;
+  await command("summarize-page", fUrl);
+  await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
+  const framed = readRequests[n];
+  check("iframe 안의 본문을 읽어 보낸다", !!framed?.first.includes("BODYMARK2") && !framed.first.includes("SHELLMARK") && !framed.first.includes("COMMENTMARK"), framed?.first.slice(0, 200));
+  check("패널은 바깥 페이지에 하나만 뜬다", (await fr.isOpen()) && (await f.eval("document.querySelector('iframe').contentDocument.querySelectorAll('.dualtr-panel-host').length")) === 0);
+  check("제목은 그 글의 제목이다", (await fr.q("root.querySelector('.title').textContent")) === "How service workers stay alive");
+  await fr.done();
+  await fr.click(".close");
+  await command("summarize-page", fUrl);
+  await waitFor("다시 열림", () => fr.isOpen(), 10000);
+  await sleep(1200);
+  check("iframe 글도 다시 열면 받아 둔 답을 보여 준다 (다시 묻지 않는다)", readRequests.length === n + 1 && /가짜 요약/.test(await fr.text()), String(readRequests.length - n));
+  await f.close();
+
+  const eUrl = origin + "/empty.html";
+  const e = await openPage(eUrl);
+  const er = reader(e);
+  await step("     본문이 없는 페이지 (로그인 화면)", e);
+  n = readRequests.length;
+  await command("summarize-page", eUrl);
+  await waitFor("패널", () => er.isOpen(), 10000);
+  await waitFor("안내", async () => /찾지 못했습니다/.test((await er.text()) || ""), 10000).catch(() => {});
+  check("본문을 찾지 못했다고 알려 준다", /이 페이지에서 요약할 본문을 찾지 못했습니다/.test(await er.text()), await er.text());
+  check("모델에게 묻지 않는다", readRequests.length === n);
+  check("질문 칸은 꺼져 있고, 단추는 '다시 읽기'다", (await er.q("root.querySelector('textarea').disabled")) && (await er.againLabel()) === "다시 읽기" && !(await er.q("root.querySelector('.again').disabled")), await er.againLabel());
+  const lateArticle = `(() => {
+    const el = document.createElement('article');
+    el.innerHTML = '<h1>A post that arrived late</h1>' +
+      '<p>LATEMARK This article was put on the page a moment after it opened, the way many sites load their text, and it is long enough to count as a body.</p>'.repeat(3);
+    document.body.append(el);
+  })()`;
+  await e.eval(lateArticle);
+  await er.click(".again");
+  await waitFor("다시 읽은 뒤 요청", () => readRequests.length > n, 10000).catch(() => {});
+  check("글이 뜬 뒤 '다시 읽기'를 누르면 요약한다", !!readRequests[n]?.first.includes("LATEMARK"));
+  await e.close();
+
+  const e2Url = origin + "/empty.html?reopen";
+  const e2 = await openPage(e2Url);
+  const e2r = reader(e2);
+  await step("     글이 조금 늦게 뜨는 페이지", e2);
+  n = readRequests.length;
+  await command("summarize-page", e2Url);
+  await waitFor("패널", () => e2r.isOpen(), 10000);
+  await sleep(900);
+  check("바로 포기하지 않고 '읽는 중'으로 기다린다", /본문을 읽는 중/.test((await e2r.text()) || ""), await e2r.text());
+  await e2.eval(lateArticle);
+  await waitFor("늦게 뜬 글 요청", () => readRequests.length > n, 8000).catch(() => {});
+  check("기다리는 사이에 글이 뜨면 누르지 않아도 요약한다", !!readRequests[n]?.first.includes("LATEMARK"));
+  await e2.close();
+
+  const e3Url = origin + "/empty.html?again";
+  const e3 = await openPage(e3Url);
+  const e3r = reader(e3);
+  n = readRequests.length;
+  await command("summarize-page", e3Url);
+  await waitFor("안내", async () => /찾지 못했습니다/.test((await e3r.text()) || ""), 10000).catch(() => {});
+  await e3r.click(".close");
+  await e3.eval(lateArticle);
+  await command("summarize-page", e3Url);
+  await waitFor("다시 열어 요청", () => readRequests.length > n, 10000).catch(() => {});
+  check("못 찾았던 페이지도 다시 열면 다시 읽는다", !!readRequests[n]?.first.includes("LATEMARK"));
+  await e3.close();
+
+  const lUrl = origin + "/article.html?long";
+  const l = await openPage(lUrl);
+  const lr = reader(l);
+  await step("     아주 긴 글, 그리고 같은 탭에서 다른 글로", l);
+  await l.eval(`(() => {
+    const article = document.querySelector('article');
+    for (let i = 0; i < 1000; i++) {
+      const el = document.createElement('p');
+      el.textContent = 'LONG' + i + ' ' + 'This paragraph exists only to make the article far longer than the limit allows. '.repeat(2);
+      article.append(el);
+    }
+  })()`);
+  n = readRequests.length;
+  await command("summarize-page", lUrl);
+  await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
+  await lr.done();
+  const long = readRequests[n];
+  check("한도까지만 보낸다 (문단 경계에서 자른다)", long?.first.length > 100000 && long.first.length < 122000 && long.first.includes("LONG0 ") && !long.first.includes("LONG999 "), String(long?.first.length));
+  check("잘렸다는 것을 모델에게 알린다", /cut off/.test(long?.first ?? ""));
+  check("잘렸다는 것을 화면에도 알린다", /앞부분 [\d,]+자만 읽었습니다 \(전체 [\d,]+자\)/.test(await lr.q("root.querySelector('.meta').textContent")), await lr.q("root.querySelector('.meta').textContent"));
+
+  // 긴 답: 읽는 자리를 건드리지 않는다
+  const scrollState = () => lr.q("(() => { const s = root.querySelector('.scroll'); return { top: Math.round(s.scrollTop), overflow: s.scrollHeight - s.clientHeight }; })()");
+  const longAnswer = await scrollState();
+  check("답이 길어도 처음부터 읽을 수 있게 맨 위에 머문다", longAnswer.overflow > 200 && longAnswer.top === 0, JSON.stringify(longAnswer));
+  await lr.click("[data-mode=analysis]");
+  await lr.done();
+  await lr.q("(root.querySelector('.scroll').scrollTop = 300, true)");
+  await lr.click("[data-mode=summary]"); // 받아 둔 긴 답
+  await sleep(300);
+  check("다른 탭으로 바꾸면 그 답의 맨 위부터 보여 준다", (await scrollState()).top === 0 && (await scrollState()).overflow > 200, JSON.stringify(await scrollState()));
+  await lr.q("(() => { const t = root.querySelector('textarea'); t.value = '긴 답 뒤에 묻는 질문'; t.dispatchEvent(new Event('input', { bubbles: true })); root.querySelector('.ask button').click(); return true; })()");
+  await lr.done(2);
+  await sleep(300);
+  const questionAt = await lr.q("(() => { const s = root.querySelector('.scroll').getBoundingClientRect(); const q = root.querySelector('.question').getBoundingClientRect(); return { top: Math.round(q.top - s.top), bottom: Math.round(s.bottom - q.bottom) }; })()");
+  check("이어 물으면 그 질문과 답이 보이는 자리로 옮긴다", questionAt.top >= 0 && questionAt.bottom > 40, JSON.stringify(questionAt));
+
+  // 한 페이지짜리 사이트: 새로고침 없이 주소와 글이 바뀐다
+  await l.eval(`(() => {
+    history.pushState({}, '', '/article.html?next');
+    document.querySelector('article').innerHTML = '<h1>A different post</h1>' +
+      '<p>NEXTMARK The page swapped its article without reloading, the way single page sites do, so the old summary no longer applies.</p>'.repeat(4);
+  })()`);
+  n = readRequests.length;
+  await command("summarize-page", origin + "/article.html?next");
+  await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
+  await lr.done();
+  check("주소가 바뀌면 새 글을 읽어 새로 요약한다", !!readRequests[n]?.first.includes("NEXTMARK") && !readRequests[n].first.includes("BODYMARK1") && (await lr.q("root.querySelector('.title').textContent")) === "A different post", readRequests[n]?.first.slice(0, 120));
+  await l.close();
+
+  // ===== 확장을 올리기 전부터 열려 있던 탭 =====
+  await step("     확장을 올리기 전부터 열려 있던 탭", initialPage);
+  const ir = reader(initialPage);
+  n = readRequests.length;
+  await command("summarize-page", origin + "/article.html?early");
+  await waitFor("패널", () => ir.isOpen(), 10000).catch(() => {});
+  await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
+  check("새로고침 없이도 열리고 요약한다", (await ir.isOpen()) && !!readRequests[n]?.first.includes("BODYMARK1"));
+  await initialPage.close();
+
+  // ===== [11] 오류 =====
+  const xUrl = origin + "/article.html?dead";
+  const x = await openPage(xUrl);
+  const xr = reader(x);
+  await step("[11] 모델 서버에 닿지 않을 때", x);
+  await selectModel("dead", "ghost-model");
+  n = readRequests.length;
+  await command("summarize-page", xUrl);
+  await waitFor("패널", () => xr.isOpen(), 10000);
+  await waitFor("오류 안내", () => xr.q("!!root.querySelector('.error')"), 20000).catch(() => {});
+  const errorText = await xr.q("root.querySelector('.error p')?.textContent ?? null");
+  check("오류와 서버 주소를 알려 준다", /연결할 수 없습니다/.test(errorText ?? "") && errorText.includes(deadOrigin), String(errorText));
+  check("'쓰는 중' 표시가 남지 않고 단추가 돌아온다", (await xr.states())?.[0] === "error" && (await xr.againLabel()) === "다시 만들기", JSON.stringify(await xr.states()));
+  await selectModel("fake", "fake-mini");
+  await xr.click(".retry");
+  await waitFor("다시 시도 요청", () => readRequests.length > n, 10000).catch(() => {});
+  await xr.done();
+  check("다른 모델을 고르고 '다시 시도'를 누르면 그 모델로 답한다", readRequests[n]?.body.model === "fake-mini" && /가짜 요약/.test(await xr.text()) && !(await xr.q("!!root.querySelector('.error')")), await xr.text());
+  check("모델 이름도 바뀐다", (await xr.q("root.querySelector('.model').textContent")) === "fake-mini");
+  await x.close();
+
+  // ===== [12] 실제 모델 =====
+  if (REAL) {
+    const realUrl = origin + "/article.html?real";
+    const real = await openPage(realUrl);
+    const rr = reader(real);
+    await step(`[12] 실제 모델로 요약·분석 (${REAL.models[0]})`, real);
+    await selectModel(REAL.id, REAL.models[0]);
+    for (const [name, mode] of [["요약", "summary"], ["분석", "analysis"]]) {
+      const started = Date.now();
+      await command(mode === "summary" ? "summarize-page" : "analyze-page", realUrl);
+      await waitFor("패널", () => rr.isOpen(), 10000);
+      await waitFor("답 시작", async () => ((await rr.states()) || []).length === 1, 10000);
+      await waitFor(`실제 ${name}`, async () => ((await rr.states()) || [])[0] !== "streaming", 180000);
+      const answer = await rr.text();
+      const shape = await rr.q("({ h: root.querySelectorAll('.answer h3').length, li: root.querySelectorAll('.answer li').length, error: root.querySelector('.error p')?.textContent ?? null })");
+      console.log(`    (${((Date.now() - started) / 1000).toFixed(1)}초, ${answer.length}자, 제목 ${shape.h}개, 항목 ${shape.li}개)`);
+      check(`${name}: 한국어로 답한다`, /[가-힣]{2,}/.test(answer) && !shape.error, shape.error ?? answer.slice(0, 200));
+      check(`${name}: 제목과 목록으로 정리해 준다`, shape.h >= 2 && shape.li >= 3, JSON.stringify(shape));
+      check(`${name}: Markdown 기호가 날것으로 남지 않는다`, !/(^|\n)#{1,6} |\*\*/.test(answer), answer.slice(0, 300));
+    }
+    await real.close();
+  } else {
+    console.log("\n[12] 실제 모델: config.local.json 이 없어 건너뜁니다.");
+  }
+
+  console.log(failures.length ? `\n실패 ${failures.length}건:\n - ${failures.join("\n - ")}` : "\n모든 항목 통과");
+  exitCode = failures.length ? 1 : 0;
+} catch (err) {
+  console.error(`\n중단: ${err.stack || err.message}`);
+  if (current) {
+    const state = await current
+      .eval(`JSON.stringify({ url: location.href, panel: !!document.querySelector('.dualtr-panel-host'), thread: document.querySelector('.dualtr-panel-host')?.shadowRoot?.querySelector('.thread')?.innerText?.slice(0, 300) ?? null, visibility: document.visibilityState })`)
+      .catch((e) => e.message);
+    console.error(`상태: ${state} / 읽기 요청 ${readRequests.length}건`);
+  }
+} finally {
+  await browser?.close();
+  server.close();
+  process.exit(exitCode);
+}

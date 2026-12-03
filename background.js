@@ -3,17 +3,44 @@
 // 켜기·끄기·멈춤·재개는 탭의 모든 프레임에 함께 알린다.
 // 아이콘을 누르면 팝업(popup/)이 뜬다: 거기서 켜고 끄고, 번역에 쓸 모델을 고른다. 단축키는 팝업 없이 바로 켜고 끈다.
 import { CONFIG } from "./lib/config.js";
-import { translateTexts } from "./lib/ai-client.js";
+import { chat, translateTexts } from "./lib/ai-client.js";
+import { buildReadMessages } from "./lib/prompts.js";
 import { loadSettings, resolveService } from "./lib/settings.js";
+import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
 
-const CONTENT_FILES = ["content/rules.js", "content/rich.js", "content/content.js"];
+const { pickFrame } = globalThis.__dualtrArticle;
+
+const CONTENT_FILES = [
+  "content/rules.js",
+  "content/rich.js",
+  "content/markdown.js",
+  "content/article.js",
+  "content/content.js",
+  "content/panel.js",
+];
 const CONTENT_CSS = "content/inject.css";
+const READ_MENUS = { "dualtr-summary": "summary", "dualtr-analysis": "analysis" };
 
 // Shadow DOM 안에는 페이지 스타일시트가 닿지 않아 content script 가 직접 넣어야 한다 → 내용을 건네준다.
 const cssText = fetch(chrome.runtime.getURL(CONTENT_CSS)).then((res) => res.text());
+const panelCssText = fetch(chrome.runtime.getURL("content/panel.css")).then((res) => res.text());
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === "toggle-translation" && tab?.id) toggleTab(tab.id);
+  if (!tab?.id) return;
+  if (command === "toggle-translation") toggleTab(tab.id);
+  else if (command === "summarize-page") openReader(tab.id, "summary");
+  else if (command === "analyze-page") openReader(tab.id, "analysis");
+});
+
+// 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: "dualtr-summary", title: "이 글 요약", contexts: ["page", "selection", "link"] });
+    chrome.contextMenus.create({ id: "dualtr-analysis", title: "이 글 분석", contexts: ["page", "selection", "link"] });
+  });
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (tab?.id && READ_MENUS[info.menuItemId]) openReader(tab.id, READ_MENUS[info.menuItemId]);
 });
 
 // 맨 위 프레임에 지금 상태를 묻는다. content script 가 없으면 null.
@@ -52,6 +79,76 @@ async function inject(tabId) {
   return false;
 }
 
+// ---------- 읽기 패널 (지금 보는 글 요약 · 분석) ----------
+
+// 맨 위 프레임의 패널을 연다. content script 가 없는 탭이면 넣고 다시 연다. 열었으면 true.
+async function openReader(tabId, mode) {
+  const ask = () => chrome.tabs.sendMessage(tabId, { type: "dualtr:read", mode }, { frameId: 0 });
+  try {
+    if ((await ask())?.ok) return true;
+  } catch {
+    // content script 가 없다
+  }
+  if (!(await inject(tabId))) return false;
+  try {
+    return !!(await ask())?.ok;
+  } catch {
+    return false;
+  }
+}
+
+// 탭의 모든 프레임에서 본문을 뽑아 하나를 고른다 (본문이 iframe 안에 있는 블로그가 있다).
+async function extractArticle(tabId) {
+  const run = (target) =>
+    chrome.scripting.executeScript({
+      target,
+      func: (options) => globalThis.__dualtrArticle?.extract(document, options) ?? null,
+      args: [{ maxChars: CONFIG.reader.maxChars }],
+    });
+  let results;
+  try {
+    results = await run({ tabId, allFrames: true });
+  } catch {
+    try {
+      results = await run({ tabId }); // 일부 프레임에 들어갈 수 없으면 맨 위 프레임만
+    } catch {
+      return null;
+    }
+  }
+  return pickFrame(results.map(({ frameId, result }) => ({ frameId, article: result })))?.article ?? null;
+}
+
+// 패널이 연결(port)을 열고 { type: "start", mode, article, thread } 를 보내면 답을 쓰는 대로 흘려보낸다.
+// 패널이 연결을 끊으면(닫기·중지) 요청도 그만둔다.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "dualtr:read") return;
+  const controller = new AbortController();
+  let open = true;
+  port.onDisconnect.addListener(() => {
+    open = false;
+    controller.abort();
+  });
+  const post = (message) => {
+    if (open) port.postMessage(message);
+  };
+
+  port.onMessage.addListener(async (request) => {
+    if (request?.type !== "start") return;
+    try {
+      const service = { ...resolveService(await loadSettings()), requestTimeoutMs: CONFIG.reader.requestTimeoutMs };
+      post({ type: "model", model: service.model });
+      const content = await chat(buildReadMessages(request, CONFIG.targetLanguage.name), service, {
+        signal: controller.signal,
+        onDelta: (text) => post({ type: "delta", text }),
+      });
+      if (content.trim()) post({ type: "done" });
+      else post({ type: "error", code: "BAD_RESPONSE", message: "모델이 빈 답을 돌려주었습니다." });
+    } catch (err) {
+      post({ type: "error", code: err.code || "UNKNOWN", message: err.message || String(err) });
+    }
+  });
+});
+
 // 팝업에서 고른 서버·모델로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
 async function translate(texts) {
   const service = resolveService(await loadSettings());
@@ -62,10 +159,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const tabId = sender.tab?.id;
   switch (message?.type) {
     case "dualtr:getConfig":
-      cssText.then((css) =>
-        sendResponse({ targetLanguage: CONFIG.targetLanguage, batch: CONFIG.batch, rules: CONFIG.rules, css }),
+      Promise.all([cssText, panelCssText]).then(([css, panelCss]) =>
+        sendResponse({
+          targetLanguage: CONFIG.targetLanguage,
+          batch: CONFIG.batch,
+          rules: CONFIG.rules,
+          reader: CONFIG.reader,
+          css,
+          panelCss,
+        }),
       );
       return true; // 비동기 응답
+
+    case "dualtr:extractArticle": // 읽기 패널이 본문을 달라고 한다
+      if (!tabId) break;
+      extractArticle(tabId).then(sendResponse);
+      return true;
 
     case "dualtr:translate":
       translate(message.texts).then(
@@ -102,6 +211,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "dualtr:toggleTab":
       toggleTab(message.tabId).then(sendResponse);
+      return true;
+
+    case "dualtr:openReader":
+      openReader(message.tabId, message.mode).then(sendResponse);
       return true;
 
     case "dualtr:modelChanged": // 서버 오류로 멈춰 있던 탭이면, 새로 고른 모델로 이어서 번역한다

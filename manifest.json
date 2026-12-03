@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Dual Translate — 원문 아래 번역",
   "version": "0.1.0",
-  "description": "원문은 그대로 두고 그 아래 줄에 번역문을 붙입니다. 번역은 내가 고른 OpenAI 호환 서버(로컬 LLM, 구독 프록시 등)가 합니다.",
+  "description": "원문은 그대로 두고 그 아래 줄에 번역문을 붙입니다. 지금 보는 글의 요약·분석도 해 줍니다. 모델은 내가 고른 OpenAI 호환 서버(로컬 LLM, 구독 프록시 등).",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -25,12 +25,19 @@
     "page": "options/options.html",
     "open_in_tab": true
   },
-  "permissions": ["scripting", "storage"],
+  "permissions": ["scripting", "storage", "contextMenus"],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content/rules.js", "content/rich.js", "content/content.js"],
+      "js": [
+        "content/rules.js",
+        "content/rich.js",
+        "content/markdown.js",
+        "content/article.js",
+        "content/content.js",
+        "content/panel.js"
+      ],
       "css": ["content/inject.css"],
       "run_at": "document_idle",
       "all_frames": true,
@@ -41,6 +48,13 @@
     "toggle-translation": {
       "suggested_key": { "default": "Alt+A" },
       "description": "이 탭의 번역 켜기 / 끄기"
+    },
+    "summarize-page": {
+      "suggested_key": { "default": "Alt+S" },
+      "description": "지금 보는 글 요약 (읽기 패널 열기)"
+    },
+    "analyze-page": {
+      "description": "지금 보는 글 분석 (읽기 패널 열기)"
     }
   }
 }

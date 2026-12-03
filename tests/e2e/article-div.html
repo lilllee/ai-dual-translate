@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta property="og:title" content="Notes on batching requests" />
+    <title>Notes on batching requests :: someone's blog</title>
+    <style>
+      body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
+      .wrap { display: flex; gap: 24px; padding: 24px; }
+      .col-a { flex: 1; }
+      .col-b { width: 240px; }
+    </style>
+  </head>
+  <body>
+    <!-- article·main 같은 의미 태그가 하나도 없는 블로그. 문단도 p 가 아니라 div 다. -->
+    <div class="top-menu">
+      <a href="/">MENUMARK Home</a> <a href="/tags">Tags</a> <a href="/rss">RSS</a>
+    </div>
+    <div class="wrap">
+      <div class="col-a">
+        <div class="post-headline">Notes on batching requests</div>
+        <div class="post-body">
+          <div>
+            DIVMARK1 Sending one request per paragraph is simple, but it wastes most of the time on round trips. Grouping
+            a few paragraphs into one request cuts the number of calls without making any single call too slow.
+          </div>
+          <div>
+            DIVMARK2 The catch is that the reply has to be split back into the same number of pieces. When the count does
+            not match, the only safe move is to ask again, one paragraph at a time.
+          </div>
+          <div>
+            DIVMARK3 Four paragraphs per request turned out to be a good middle ground for a local model: large enough to
+            save round trips and small enough that a failure costs little to repeat.
+          </div>
+        </div>
+        <div id="disqus_thread" class="comment-list">
+          <div>REPLYMARK Someone left a very long comment here that says a great many things about very little indeed.</div>
+          <div>REPLYMARK Another visitor replied with an equally long remark that should never reach the summary at all.</div>
+        </div>
+      </div>
+      <div class="col-b sidebar-right">
+        <div>ASIDEMARK About the author: writes about browsers, networks and the small annoyances of everyday tooling.</div>
+        <div>ASIDEMARK Recent posts appear in this column together with an archive that goes back several years now.</div>
+      </div>
+    </div>
+  </body>
+</html>

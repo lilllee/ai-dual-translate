@@ -17,6 +17,15 @@ toggleButton.addEventListener("click", async () => {
   showState(await chrome.runtime.sendMessage({ type: "dualtr:toggleTab", tabId }));
 });
 
+// 지금 보는 글의 요약·분석: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
+for (const mode of ["summary", "analysis"]) {
+  document.querySelector(`#${mode}`).addEventListener("click", async () => {
+    const opened = await chrome.runtime.sendMessage({ type: "dualtr:openReader", tabId, mode });
+    if (opened) window.close();
+    else showState({ available: false, active: false, paused: false });
+  });
+}
+
 showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
 settings = await loadSettings();
 settings.servers.forEach(renderServer);

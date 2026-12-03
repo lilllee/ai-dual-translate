@@ -31,6 +31,11 @@
   50% { opacity: 0.25; }
 }
 
+/* 읽기 패널이 열려 있으면 오류 안내를 패널 왼쪽으로 비킨다 */
+html:has(> .dualtr-panel-host) .dualtr-toast {
+  right: calc(min(420px, 100vw) + 16px) !important;
+}
+
 /* 오류 안내 */
 .dualtr-toast {
   all: initial;
