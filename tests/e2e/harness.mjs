@@ -96,8 +96,17 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
   );
   const cdp = new Cdp(proc.stdio[3], proc.stdio[4]);
 
+  // 브라우저가 스스로 닫히게 한다. 바로 죽이면(proc.kill) Windows 가 Alt+Tab 에 보여 주던 Edge 탭 목록을
+  // 치우지 못해, 이미 없는 테스트 탭("Dual Translate" 등)이 Alt+Tab 에 남는다. 3초 안에 안 닫히면 그때 죽인다.
   const close = async () => {
-    proc.kill();
+    const exited = new Promise((resolve) => proc.once("exit", resolve));
+    if (proc.exitCode === null) {
+      try {
+        cdp.send("Browser.close").catch(() => {});
+      } catch {} // 연결이 이미 끊겼다
+      await Promise.race([exited, sleep(3000)]);
+    }
+    if (proc.exitCode === null) proc.kill();
     await sleep(500);
     try {
       rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
