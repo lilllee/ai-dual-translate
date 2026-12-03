@@ -75,7 +75,7 @@
         break;
       case "dualtr:set":
         wanted = !!message.active;
-        apply();
+        void apply(); // 끝나기를 기다리지 않는다
         break;
       case "dualtr:pause":
         if (active) pause(message.message);
@@ -87,7 +87,7 @@
         cache.clear();
         if (active) {
           deactivate();
-          apply();
+          void apply();
         }
         break;
     }
@@ -113,7 +113,9 @@
 
   async function activate() {
     if (!document.body) return false;
-    config = await chrome.runtime.sendMessage({ type: "dualtr:getConfig" });
+    // 확장이 다시 올라오는 중이거나(업데이트·새로고침) 설정을 읽지 못하면 받지 못한다 → 이 프레임에서는 켜지 않는다.
+    config = await chrome.runtime.sendMessage({ type: "dualtr:getConfig" }).catch(() => null);
+    if (!config) return false;
     // 광고·추적용 같은 작은 프레임은 건너뛴다.
     if (!IS_TOP && (innerWidth < config.rules.minFrameWidth || innerHeight < config.rules.minFrameHeight)) return false;
     if (!wanted) return false; // 설정을 기다리는 사이에 끄라는 지시가 왔다
@@ -380,6 +382,10 @@
         else if (paused) setState(block, "failed");
         else enqueue(block, text, rect);
         scheduleFlush();
+      })
+      .catch(() => {
+        // 붙이는 사이에 페이지가 블록을 치운 경우 등: 실패로 두어 다음에 다시 보이면 다시 해 본다.
+        if (startedIn === generation && block.getAttribute(STATE) === "pending") setState(block, "failed");
       });
   }
 

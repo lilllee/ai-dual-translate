@@ -1,4 +1,5 @@
 # "Download ZIP" 과 git archive 에서 빼는 것: 쓰는 데 필요 없는 파일
 tests/ export-ignore
 .github/ export-ignore
+.sonarcloud.properties export-ignore
 .gitattributes export-ignore

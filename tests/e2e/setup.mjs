@@ -160,7 +160,7 @@ try {
   await setLast("body", JSON.stringify({ temperature: 0.4, chat_template_kwargs: { preserve: true, enable_thinking: true } }));
   await q(`${apply}?.click()`);
   const updatedBody = JSON.parse(await bodyValue());
-  check("값 넣기는 기존 키를 살리고 추론만 끈다", updatedBody.temperature === 0.4 && updatedBody.chat_template_kwargs?.preserve === true && updatedBody.chat_template_kwargs?.enable_thinking === false, JSON.stringify(updatedBody));
+  check("값 넣기는 기존 키를 살리고 추론만 끈다", Math.abs(updatedBody.temperature - 0.4) < 1e-9 && updatedBody.chat_template_kwargs?.preserve === true && updatedBody.chat_template_kwargs?.enable_thinking === false, JSON.stringify(updatedBody));
   check("값 넣기만으로 서버 설정이 저장되지는 않는다", (await stored())?.servers.length === 1);
 
   await setLast("baseUrl", origin + "/quick/v1");

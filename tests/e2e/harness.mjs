@@ -101,9 +101,10 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
   const close = async () => {
     const exited = new Promise((resolve) => proc.once("exit", resolve));
     if (proc.exitCode === null) {
-      try {
-        cdp.send("Browser.close").catch(() => {});
-      } catch {} // 연결이 이미 끊겼다
+      // 답은 기다리지 않는다 (닫히면 오지 않는다). 연결이 이미 끊겨 보내지 못해도 넘어간다.
+      Promise.resolve()
+        .then(() => cdp.send("Browser.close"))
+        .catch(() => {});
       await Promise.race([exited, sleep(3000)]);
     }
     if (proc.exitCode === null) proc.kill();

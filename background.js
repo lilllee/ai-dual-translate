@@ -193,16 +193,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const tabId = sender.tab?.id;
   switch (message?.type) {
     case "dualtr:getConfig":
-      Promise.all([cssText, panelCssText, loadSettings()]).then(([css, panelCss, settings]) =>
-        sendResponse({
-          targetLanguage: targetLanguageOf(settings),
-          batch: batchFor(settings),
-          rules: CONFIG.rules,
-          reader: CONFIG.reader,
-          css,
-          panelCss,
-        }),
-      );
+      Promise.all([cssText, panelCssText, loadSettings()])
+        .then(([css, panelCss, settings]) =>
+          sendResponse({
+            targetLanguage: targetLanguageOf(settings),
+            batch: batchFor(settings),
+            rules: CONFIG.rules,
+            reader: CONFIG.reader,
+            css,
+            panelCss,
+          }),
+        )
+        .catch(() => sendResponse(null)); // 설정을 읽지 못했다: 기다리는 페이지가 멈춰 있지 않게 알린다 (그 프레임은 켜지 않는다)
       return true; // 비동기 응답
 
     case "dualtr:extractArticle": // 읽기 패널이 본문을 달라고 한다
@@ -248,11 +250,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case "dualtr:redo": // 팝업의 '다시 번역': 기억한 번역을 버리고 이 탭을 처음부터 다시 번역한다
-      cache.clear(PREFIXES.translation).then(() => {
-        broadcast(message.tabId, { type: "dualtr:redo" });
-        setBadge(message.tabId, { active: true, paused: false });
-        sendResponse({ ok: true });
-      });
+      cache
+        .clear(PREFIXES.translation)
+        .then(() => {
+          broadcast(message.tabId, { type: "dualtr:redo" });
+          setBadge(message.tabId, { active: true, paused: false });
+          sendResponse({ ok: true });
+        })
+        .catch(() => sendResponse({ ok: false })); // 팝업이 답을 기다리며 멈춰 있지 않게 한다
       return true;
 
     case "dualtr:renderMarkdown": // 읽기 패널이 답(Markdown)을 HTML 로 바꿔 달라고 한다
