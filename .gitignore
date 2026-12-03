@@ -4,6 +4,8 @@ config.local.json
 # 저장소에 올리지 않는 작업 문서
 docs/superpowers/
 docs/DEVELOPMENT.md
+docs/TODO.md
+docs/READFROG.md
 
 # 도구가 만드는 것
 .idea/

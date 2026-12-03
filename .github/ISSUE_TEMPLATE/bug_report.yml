@@ -1,0 +1,39 @@
+name: Bug report / 버그 신고
+description: Something does not work / 동작하지 않는 것이 있습니다
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Korean, either is fine. / 한국어로 써도 됩니다.
+        Do not paste API keys or private server addresses. / API 키와 내부 서버 주소는 붙여 넣지 마세요.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 무슨 일이 있었나요
+      description: What you did, what you expected, what you saw. Copy the error message if there was one.
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Page / 문제가 난 주소
+      description: A public URL where it happens, if you can share one.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version / 브라우저와 버전
+      placeholder: Chrome 131, Edge 131 …
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Model server and model / 모델 서버와 모델
+      placeholder: Ollama 0.5 + qwen2.5:14b, LM Studio, vLLM, OpenAI API …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Extension version / 확장 버전
+      description: Shown on the extensions page.
