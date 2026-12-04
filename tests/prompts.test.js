@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMessages } from "../lib/prompts.js";
+import { buildKeywordMessages, buildMessages, buildReadMessages } from "../lib/prompts.js";
 
 // 번역 요청에 페이지 제목을 문맥으로 붙인다: 짧은 문단·소제목이 무엇에 관한 글인지 알고 번역되게.
 
@@ -35,4 +35,24 @@ test("제목 안의 치환 표시와 따옴표는 글자 그대로 들어간다"
   const title = 'Using {{to}} and "$&" in templates';
   const [system] = buildMessages(["Hello."], "Korean", { title });
   assert.ok(system.content.includes(title));
+});
+
+test("배울 점: 정해 준 소제목 세 개로 시킨다 (한국어)", () => {
+  const [, user] = buildReadMessages({ mode: "insight", article: { title: "T", text: "본문", truncated: false } }, "Korean");
+  for (const heading of ["## 한 줄", "## 배울 점", "## 해 볼 것"]) assert.ok(user.content.includes(heading), heading);
+  assert.ok(!user.content.includes("{{"));
+  assert.ok(user.content.startsWith("<article>\nTitle: T\n\n본문\n</article>"));
+});
+test("배울 점: 목록에 없는 언어는 영어 소제목을 주고 옮기게 한다", () => {
+  const [, user] = buildReadMessages({ mode: "insight", article: { title: "T", text: "x", truncated: false } }, "German");
+  assert.ok(user.content.includes("## What to take away"));
+  assert.ok(user.content.includes("Translate each heading into German"));
+});
+test("키워드 요청: 기존 키워드와 노트를 자료로 넣는다", () => {
+  const [system, user] = buildKeywordMessages({ title: "T {{to}}", insight: "## 한 줄\n요점", existing: ["LLM", "RAG"] });
+  assert.ok(system.content.startsWith("You choose index keywords"));
+  assert.equal(user.content, "<existing>\nLLM, RAG\n</existing>\n\n<note>\nTitle: T {{to}}\n\n## 한 줄\n요점\n</note>");
+});
+test("키워드 요청: 기존 키워드가 없으면 (none)", () => {
+  assert.ok(buildKeywordMessages({ title: "T", insight: "x" })[1].content.startsWith("<existing>\n(none)\n</existing>"));
 });

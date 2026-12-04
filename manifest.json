@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "default_locale": "en",
   "minimum_chrome_version": "116",
   "description": "__MSG_extDescription__",
@@ -49,6 +49,7 @@
         "content/rich.js",
         "content/article.js",
         "content/content.js",
+        "content/notes.js",
         "content/panel.js"
       ],
       "css": [
@@ -74,6 +75,9 @@
     },
     "analyze-page": {
       "description": "__MSG_cmdAnalyze__"
+    },
+    "insight-page": {
+      "description": "__MSG_cmdInsight__"
     }
   }
 }

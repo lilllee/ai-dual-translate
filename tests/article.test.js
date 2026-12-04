@@ -41,6 +41,12 @@ test("빈 글 조각은 버린다", () => {
 
 // ---------- 너무 긴 글 자르기 ----------
 
+test("formatBlocks: 코드 안에 백틱 줄이 있으면 울타리를 그보다 길게 쓴다", () => {
+  // Markdown 을 설명하는 글의 <pre> 에는 ``` 가 들어 있다. 같은 길이의 울타리로 감싸면 코드 블록이 거기서 닫힌다.
+  const text = formatBlocks([{ kind: "code", text: "```js\nconst a = 1;\n```" }, { kind: "paragraph", text: "다음 문단" }]);
+  assert.equal(text, "````\n```js\nconst a = 1;\n```\n````\n\n다음 문단");
+});
+
 test("한도보다 짧은 글은 그대로다", () => {
   assert.deepEqual(truncateText("짧은 글", 100), { text: "짧은 글", truncated: false });
 });

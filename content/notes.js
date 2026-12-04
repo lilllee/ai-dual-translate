@@ -1,0 +1,434 @@
+// Obsidian 에 남기는 노트의 글을 만든다: 파일 이름, 노트 본문, 키워드, 공유용 글.
+// 읽기 패널(content script), service worker, node 테스트가 함께 쓰므로 import/export 없이 전역에 올린다.
+//
+// 노트에 들어가는 글은 믿을 수 없다. 정리는 모델이 썼고 원문은 웹 페이지에서 왔다.
+// 글 안에 숨은 지시가 모델을 거쳐 그림·iframe·임베드를 노트에 심을 수 있고,
+// Obsidian 은 노트를 여는 것만으로 그것들을 불러온다. 그래서 쓰기 전에 다듬는다 (sanitizeNoteBody).
+(() => {
+  const ZWSP = "\u200B"; // 보이지 않는 글자(폭 없는 빈칸): 플러그인이 명령으로 읽는 표시를 끊는 데 쓴다
+  const NUL = "\u0000"; // 다듬는 동안 인라인 코드 자리를 표시한다
+
+  // 윈도우 파일 이름에 못 쓰는 글자, Obsidian 이 파일 이름에서 받지 않는 글자, 제어 문자
+  const BAD_NAME = /[\\/:*?"<>|#^[\]\u0000-\u001f\u007f]/g;
+  const TITLE_MAX = 80;
+  const KEYWORD_MAX_CHARS = 40;
+  const KEYWORD_MAX_WORDS = 5; // 이보다 길면 키워드가 아니라 문장이다
+  const KEYWORDS_MAX = 7;
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const lower = (text) => text.toLowerCase();
+  const oneSpace = (text) => text.replace(/\s+/g, " ").trim();
+  const dropEnd = (text) => text.replace(/[. ]+$/, ""); // 윈도우는 끝이 점·빈칸인 이름을 받지 않는다
+
+  // ---------- 파일 이름 ----------
+
+  // PC 의 현지 날짜 (UTC 가 아니다: 밤에 남긴 글이 다음 날짜로 적히면 안 된다).
+  function localDate(now = new Date()) {
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }
+
+  function fileTitle(title, fallback) {
+    const clean = dropEnd(oneSpace(String(title ?? "").replace(BAD_NAME, " ")));
+    // 글자 단위로 자른다 (이모지 같은 글자가 반으로 잘리지 않게).
+    return dropEnd([...clean].slice(0, TITLE_MAX).join("")) || fallback;
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return "";
+    }
+  }
+
+  function noteFileName({ title, url, date }) {
+    return `${date} ${fileTitle(title, fileTitle(hostOf(url), "note"))}.md`;
+  }
+
+  // 같은 이름이 있으면 " 2", " 3" 을 붙인다. 윈도우는 대소문자만 다른 이름을 같은 파일로 본다.
+  function uniqueName(name, taken) {
+    const used = new Set([...taken].map(lower));
+    if (!used.has(lower(name))) return name;
+    const stem = name.replace(/\.md$/i, "");
+    for (let n = 2; ; n++) {
+      const next = `${stem} ${n}.md`;
+      if (!used.has(lower(next))) return next;
+    }
+  }
+
+  // ---------- 노트 본문 ----------
+
+  // 노트 안의 고정 문구. 화면 문구(i18n.js)가 아니라 노트의 내용이라, 번역할 언어를 따른다: 한국어면 한국어, 그 밖에는 영어.
+  const NOTE_LABELS = {
+    English: { keywords: "Keywords", original: "Original", truncated: "Only the first {chars} characters are kept (of {total})." },
+    Korean: { keywords: "키워드", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자)." },
+  };
+  const noteLabels = (languageName) => NOTE_LABELS[languageName] ?? NOTE_LABELS.English;
+  const KEYWORD_WORD = `keywords?|${NOTE_LABELS.Korean.keywords}`;
+  // 처음 형식의 노트: 본문 첫 줄이 "키워드: [[a]], [[b]]" 였다 (지금은 머리말의 tags 에 쓴다)
+  const KEYWORD_LINE = new RegExp(`^\\s*(?:${KEYWORD_WORD})\\s*[:：]`, "i");
+  // 모델이 답 앞에 붙이곤 하는 이름표 ("Keywords: …", "Here are the keywords: …")
+  const ANSWER_LABEL = new RegExp(`^[^,\\n:：]*(?:${KEYWORD_WORD})[^,\\n:：]*[:：]\\s*`, "i");
+
+  // ---------- 다듬기 ----------
+  //
+  // 원칙 둘.
+  // 1. 글자를 지우지 않는다. 지우면 양옆의 글자가 붙어 새 표시가 생긴다 ("<" + 지운 것 + "%" → "<%").
+  //    대신 백슬래시나 보이지 않는 글자를 더해 표시가 글자로만 읽히게 한다.
+  // 2. Obsidian 이 어떻게 읽을지 짐작하지 않는다. 읽는 방법이 하나뿐인 모양으로 다시 쓴다:
+  //    코드 블록의 울타리는 맨 앞으로 옮기고, 코드인지 아닌지 앞뒤에 따라 달라지는 것은 코드가 아니게 만든다.
+
+  // 인라인 코드(`…`)를 자리 표시로 바꿔 숨긴다. 같은 줄 안에서 같은 길이의 백틱 묶음으로 닫힌 것만 코드다.
+  // 같은 줄에서 닫히지 않은 백틱에는 백슬래시를 붙인다: 그대로 두면 다음 줄의 백틱과 짝이 되어,
+  // 우리가 코드 안이라고 본 글이 코드 밖에 놓인다.
+  function hideInlineCode(line, codes) {
+    let out = "";
+    let i = 0;
+    while (i < line.length) {
+      if (line[i] === "\\") {
+        // 백슬래시가 붙은 글자는 글자 그대로다: "\`" 는 코드를 열지 않는다.
+        out += line.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      if (line[i] !== "`") {
+        out += line[i++];
+        continue;
+      }
+      const length = runLength(line, i);
+      const close = closingRun(line, i + length, length);
+      if (close < 0) {
+        out += "\\`".repeat(length);
+        i += length;
+        continue;
+      }
+      const inner = line.slice(i + length, close);
+      const ticks = "`".repeat(length);
+      // Dataview 는 "=" 나 "$=" 로 시작하는 인라인 코드를 질의로 읽어 실행한다 (앞의 빈칸은 떼고 본다).
+      codes.push(ticks + inner.replace(/^(\s*)(?=\$?=)/, (whole, space) => space + ZWSP) + ticks);
+      out += NUL + (codes.length - 1) + NUL;
+      i = close + length;
+    }
+    return out;
+  }
+
+  function runLength(line, at) {
+    let length = 1;
+    while (line[at + length] === "`") length++;
+    return length;
+  }
+
+  function closingRun(line, from, length) {
+    let i = from;
+    while (i < line.length) {
+      if (line[i] !== "`") {
+        i++;
+        continue;
+      }
+      const found = runLength(line, i);
+      if (found === length) return i;
+      i += found;
+    }
+    return -1;
+  }
+
+  // 앞에 붙은 백슬래시가 짝수 개일 때만 하나를 더 붙인다.
+  // (이미 "\<" 인 것에 하나를 더 붙이면 "\\<" 가 되어 태그가 되살아난다.)
+  const escapeToken = (text, pattern, escaped) =>
+    text.replace(pattern, (whole, slashes) => (slashes.length % 2 ? whole : slashes + escaped));
+
+  // 코드 블록 밖의 글 한 덩어리를 다듬는다.
+  function sanitizeProse(text) {
+    const codes = [];
+    let out = text
+      .split("\n")
+      .map((line) => hideInlineCode(line, codes))
+      .join("\n");
+    // 링크는 http(s) 만 남긴다 (패널이 답을 그릴 때와 같은 규칙). 주소가 http(s) 가 아니면 "]" 에 백슬래시를 붙여 링크가 되지 못하게 한다.
+    // [이름](주소)
+    out = escapeToken(out, /(\\*)\](?=\((?!\s*<?https?:\/\/))/gi, "\\]");
+    // [이름]: 주소  (참조 정의. 주소가 다음 줄에 있어도 된다). 각주 정의 [^1]: 는 그대로 둔다.
+    out = out.replace(/(\[\^[^\]\s]+\]:)|(\\*)\](?=:(?![ \t]*<?https?:\/\/))/gi, (whole, footnote, slashes) =>
+      footnote ? whole : slashes.length % 2 ? whole : `${slashes}\\]`,
+    );
+    // Obsidian 은 $ … $ (수식)와 %% … %% (주석) 안의 백틱을 코드로 보지 않는다.
+    // 그러면 우리가 코드 안이라고 본 태그가 실제로는 밖에 놓인다. 둘 다 열지 못하게 한다.
+    out = escapeToken(out, /(\\*)\$/g, "\\$");
+    out = out.replace(/%(?=%)/g, `%${ZWSP}`);
+    // 태그, 위키링크, 그림(임베드)을 글자로 보이게 한다.
+    out = escapeToken(out, /(\\*)</g, "\\<");
+    out = out.replace(/(\\*)\[\[/g, (whole, slashes) => `${slashes}${slashes.length % 2 ? "" : "\\"}[\\[`);
+    out = escapeToken(out, /(\\*)!\[/g, "\\![");
+    // 물결 울타리(~~~): 여기까지 온 것은 목록 표시나 인용 표시 뒤에 있는 것이다. 울타리가 되지 못하게 한다.
+    out = out.replace(/(\\*)(~{3,})/g, (whole, slashes, run) => slashes + (slashes.length % 2 ? "~" : "\\~") + "\\~".repeat(run.length - 1));
+    // 읽은 글의 #태그와 할 일(- [ ])이 내 vault 의 태그 목록과 할 일 목록에 섞이지 않게 한다.
+    // 낱말이나 주소 안의 # (C#, a#b, https://…/a#frag)는 태그가 아니므로 그대로 둔다.
+    out = out.replace(/(?<![\\\p{L}\p{N}_\/=.?&%+~:@-])(\\*)#(?=[\p{L}\p{N}_\/-])/gu, (whole, slashes) => (slashes.length % 2 ? whole : `${slashes}\\#`));
+    out = out.replace(/^([ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[(?=[^\]\n]\])/gm, (whole, marker) => `${marker}\\[`);
+    return out.replace(new RegExp(`${NUL}(\\d+)${NUL}`, "g"), (whole, index) => codes[Number(index)]);
+  }
+
+  const isSpace = (char) => char === " " || char === "\t";
+  // 줄 앞의 빈칸을 max 칸까지 뗀다.
+  function dedent(line, max) {
+    let at = 0;
+    while (at < max && isSpace(line[at])) at++;
+    return line.slice(at);
+  }
+  // 코드 블록을 닫는 줄: 여는 울타리와 같은 글자가 같거나 더 길게 있고, 그 밖에는 빈칸뿐이다.
+  // (Markdown 은 세 칸까지만 들여 쓴 것을 닫는 줄로 본다. 우리는 몇 칸이든 닫는 줄로 보고 맨 앞에 다시 쓴다:
+  //  그래야 우리가 코드 블록 안에 남긴 줄 가운데 Obsidian 이 닫는 줄로 읽을 것이 없다.)
+  function closesFence(line, mark) {
+    const rest = line.trim();
+    return rest.length >= mark.length && rest.split(mark[0]).join("") === "";
+  }
+
+  // 한 번 다듬는다.
+  function sanitizeOnce(text) {
+    const out = [];
+    let prose = []; // 코드 블록 밖의 줄: 모았다가 한꺼번에 다듬는다 (링크가 여러 줄에 걸칠 수 있다)
+    let fence = null; // 지금 들어와 있는 코드 블록: { mark: 울타리, indent: 여는 울타리가 들여 쓰인 칸 수 }
+    const flush = () => {
+      if (prose.length > 0) out.push(sanitizeProse(prose.join("\n")));
+      prose = [];
+    };
+
+    for (const line of text.split("\n")) {
+      if (fence) {
+        if (closesFence(line, fence.mark)) {
+          out.push(fence.mark);
+          fence = null;
+        } else {
+          out.push(dedent(line, fence.indent));
+        }
+        continue;
+      }
+      // 여는 울타리: 앞에 빈칸만 있는 ``` 나 ~~~. 목록 표시(- )나 인용 표시(>) 뒤의 것은 여기서 받지 않는다 (sanitizeProse 가 글자로 만든다).
+      // 백틱 울타리의 뒤에는 백틱이 올 수 없다: ```코드``` 는 인라인 코드다.
+      const found = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(line);
+      if (!found || (found[2][0] === "`" && found[3].includes("`"))) {
+        prose.push(line);
+        continue;
+      }
+      flush();
+      // 울타리는 맨 앞에, 언어 표시 없이 다시 쓴다.
+      // 맨 앞: 들여 쓴 울타리가 코드 블록인지는 앞뒤(목록 안인지, 몇 칸인지)에 따라 달라지지만 맨 앞의 울타리는 언제나 코드 블록이다.
+      // 언어 표시: ```mermaid, ```dataview, ```dataviewjs 는 코드가 아니라 내용으로 그려지거나 실행된다.
+      fence = { mark: found[2], indent: found[1].length };
+      out.push(fence.mark);
+    }
+    flush();
+    if (fence) out.push(fence.mark); // 닫히지 않은 코드 블록은 닫는다
+    return out.join("\n");
+  }
+
+  // Templater 의 <%* … %> 는 Obsidian 안에서 코드를 실행한다. 코드 블록 안에서도, 머리말에서도 읽으므로 어디서나 끊는다.
+  const breakTemplater = (text) => text.split("<%").join(`<${ZWSP}%`);
+
+  // 정리나 원문을 Obsidian 이 글자로만 읽게 다듬는다. 닫히지 않은 코드 블록은 닫아서 돌려준다.
+  // 헷갈릴 때는 안전한 쪽을 고른다: 코드인지 확실하지 않으면 코드가 아니게 만들고 다듬는다 (코드에 백슬래시가 보일 뿐이다).
+  function sanitizeNoteBody(markdown) {
+    // 줄바꿈을 하나로 맞춘다 (CR 하나도 줄바꿈이다). NUL 은 자리 표시로 쓰므로 먼저 뺀다.
+    let text = String(markdown ?? "")
+      .replace(/\r\n?|[\u2028\u2029]/g, "\n")
+      .split(NUL)
+      .join("");
+    // 다듬은 글을 다시 다듬어도 그대로여야 한다. 달라졌다면 첫 번째에 놓친 것이 있다는 뜻이므로 한 번 더 한다.
+    for (let pass = 0; pass < 3; pass++) {
+      const next = sanitizeOnce(text);
+      if (next === text) break;
+      text = next;
+    }
+    return breakTemplater(text);
+  }
+
+  // 머리말의 태그 하나. YAML 이 숫자나 참·거짓으로 읽을 것은 따옴표로 감싼다.
+  const yamlTag = (tag) => (/^\d/.test(tag) || /^(?:true|false|null|yes|no|on|off|y|n)$/i.test(tag) ? JSON.stringify(tag) : tag);
+
+  // 대소문자만 다른 것은 먼저 나온 표기 하나로.
+  function uniqueTags(keywords) {
+    const tags = new Map();
+    for (const tag of keywords.map(cleanKeyword)) if (tag && !tags.has(lower(tag))) tags.set(lower(tag), tag);
+    return [...tags.values()];
+  }
+
+  // 노트 전체. 키워드는 머리말의 tags 에 쓴다 (Obsidian 의 태그 창·검색·그래프가 바로 읽는다).
+  // 정리와 원문은 따로 다듬는다: 각자 끝에서 코드 블록이 닫히므로 서로 새지 않는다.
+  function buildNote({ url, saved, keywords = [], insight, text, truncated, chars, totalChars, languageName }) {
+    const labels = noteLabels(languageName);
+    const tags = uniqueTags(keywords);
+    const count = (n) => Number(n ?? 0).toLocaleString("en-US");
+    const lines = ["---", `url: ${JSON.stringify(String(url ?? ""))}`, `saved: ${saved}`];
+    if (tags.length > 0) lines.push("tags:", ...tags.map((tag) => `  - ${yamlTag(tag)}`));
+    lines.push("---", sanitizeNoteBody(insight).trim(), "", `## ${labels.original}`, "");
+    if (truncated) lines.push(labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)), "");
+    lines.push(sanitizeNoteBody(text), "");
+    return breakTemplater(lines.join("\n"));
+  }
+
+  // 머리말의 값 하나. 우리는 큰따옴표로 쓰지만, Obsidian 의 속성 편집기가 따옴표를 바꾸거나 떼어 다시 쓸 수 있다.
+  function yamlString(value) {
+    if (value.startsWith('"')) {
+      try {
+        return String(JSON.parse(value));
+      } catch {
+        return value.replace(/^"|"$/g, "");
+      }
+    }
+    if (value.startsWith("'")) return value.replace(/^'|'$/g, "").split("''").join("'");
+    return value;
+  }
+
+  // 머리말의 tags. Obsidian 의 속성 편집기는 목록(- a)으로 쓰지만, 손으로 쓴 [a, b] 나 a, b 도 읽는다.
+  function frontTags(front) {
+    const at = front.findIndex((line) => /^tags?:/i.test(line));
+    if (at < 0) return [];
+    const rest = front[at].slice(front[at].indexOf(":") + 1).trim();
+    let items = [];
+    if (rest.startsWith("[")) items = rest.replace(/^\[|\]$/g, "").split(",");
+    else if (rest) items = rest.split(/[,\s]+/);
+    else {
+      for (const line of front.slice(at + 1)) {
+        const item = /^\s*-\s+(.*)$/.exec(line);
+        if (item) items.push(item[1]);
+        else if (line.trim() !== "") break;
+      }
+    }
+    return items.map((item) => yamlString(item.trim()));
+  }
+
+  // 노트의 앞부분에서 주소와 키워드(태그)를 읽는다. 확장이 만든 노트가 아니면 null.
+  function readNoteHead(head) {
+    const lines = String(head ?? "")
+      .replace(/^\uFEFF/, "")
+      .split(/\r?\n/)
+      .map((line) => line.trimEnd());
+    if (lines[0] !== "---") return null;
+    const end = lines.indexOf("---", 1);
+    if (end < 0) return null;
+    const front = lines.slice(1, end);
+    const field = front.find((line) => /^url:/i.test(line));
+    const url = field ? yamlString(field.slice("url:".length).trim()) : "";
+    if (!url) return null;
+    // 처음 형식의 노트는 키워드가 본문 첫 줄의 링크다. 이름표("키워드:")로 시작하는 줄만 그렇게 읽는다:
+    // 정리가 [[…]] 로 시작한다고 그것이 키워드는 아니다.
+    const first = lines.slice(end + 1).find((line) => line !== "") ?? "";
+    const links = KEYWORD_LINE.test(first) ? [...first.matchAll(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)].map((match) => match[1]) : [];
+    return { url, keywords: uniqueTags([...frontTags(front), ...links]) };
+  }
+
+  // 같은 글인지 가리는 열쇠: 주소에서 글 안의 자리(#제목)를 뗀다. 목차를 눌러 주소 끝이 바뀌어도 같은 글이다.
+  // "#/…" 와 "#!…" 는 페이지 주소로 쓰이는 것이라 남긴다.
+  function noteKey(url) {
+    const text = String(url ?? "");
+    const at = text.indexOf("#");
+    return at < 0 || /^#[/!]/.test(text.slice(at)) ? text : text.slice(0, at);
+  }
+
+  // ---------- 키워드 ----------
+
+  // 여러 노트의 키워드를 많이 쓰인 순으로 (같으면 먼저 나온 순). 대소문자만 다른 것은 먼저 나온 표기로 합친다.
+  function rankKeywords(lists, max = 200) {
+    const counts = new Map();
+    for (const keyword of lists.flat()) {
+      const entry = counts.get(lower(keyword)) ?? { keyword, count: 0 };
+      entry.count++;
+      counts.set(lower(keyword), entry);
+    }
+    return [...counts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, max)
+      .map((entry) => entry.keyword);
+  }
+
+  // 키워드 하나를 Obsidian 태그로 쓸 수 있게 다듬는다. 키워드로 볼 수 없으면 "".
+  // 태그에는 글자, 숫자, "_", "-" 만 쓴다 (공백은 쓸 수 없어 "-" 로 잇는다. "/" 는 태그를 겹쳐 놓는 표시라 쓰지 않는다).
+  // 이미 다듬은 태그를 다시 넣으면 그대로 나온다.
+  function cleanKeyword(text) {
+    const said = oneSpace(String(text ?? ""))
+      .replace(/^(?:[-*•]|\d+[.)])\s+/, "") // 글머리표, 번호
+      .replace(/^(?:and|or)\s+/i, ""); // "A, B, and C"
+    // 문장은 키워드가 아니다: 거절("I can't help with that."), 인사말("Sure!"), 이름표("Here you go:").
+    const words = said.split(" ").length;
+    if (words > KEYWORD_MAX_WORDS || /[!?]/.test(said) || /[:：]$/.test(said) || (words >= 3 && /[.。]$/.test(said))) return "";
+    const tag = said
+      .replace(/^[`'"“”‘’*_[\]()\s]+|[`'"“”‘’*_[\]()\s.。]+$/g, "") // 따옴표, 강조 표시, 대괄호, 끝의 마침표
+      .replace(/\+\+/g, "pp") // C++ → Cpp
+      .replace(/(?<=\p{L})#(?![\p{L}\p{N}])/gu, "sharp") // C# → Csharp
+      .replace(/^\./, "dot") // .NET → dotNET
+      .replace(/(?<=\d)\.(?=\d)/g, "-") // 2.5D → 2-5D
+      .replace(/[\s/]+/g, "-")
+      .replace(/[^\p{L}\p{N}_-]+/gu, "")
+      .replace(/-{2,}/g, "-")
+      .replace(/^[-_]+|[-_]+$/g, "");
+    // 숫자뿐인 것은 Obsidian 태그가 될 수 없다.
+    if (!/\p{L}/u.test(tag) || [...tag].length > KEYWORD_MAX_CHARS) return "";
+    return tag;
+  }
+
+  // 키워드 사이를 나누는 것: 쉼표, 그리고 양옆에 빈칸이 있는 "|" 나 가운뎃점.
+  const SEPARATOR = /[,;、，]|\s[|·•]\s/;
+
+  // 모델의 답에서 키워드를 꺼낸다. 이미 쓰는 키워드와 대소문자만 다르면 이미 쓰는 표기를 따른다.
+  function parseKeywords(answer, existing = []) {
+    const known = new Map(uniqueTags(existing).map((tag) => [lower(tag), tag]));
+    // 생각을 적는 모델: <think> … </think> 는 답이 아니다. 닫히지 않았으면 그 뒤는 모두 생각이다.
+    const said = String(answer ?? "").replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "");
+    const lines = said
+      .split(/\r?\n/)
+      .map((line) => line.replace(ANSWER_LABEL, ""))
+      .filter((line) => line.trim() !== "");
+    // 여러 줄이면: 쉼표로 나열한 줄이 답이고 그 앞뒤는 인사말이다. 그런 줄이 없으면 한 줄에 하나씩 적은 목록이다.
+    const listed = lines.filter((line) => SEPARATOR.test(line));
+    const body = (listed.length > 0 ? listed[listed.length - 1] : lines.join("\n")).trim();
+    // 해시태그로만 답했으면 ("#LLM #RAG") 빈칸으로 나눈다.
+    const pieces = /^(?:#[^\s#]+\s*){2,}$/.test(body) ? body.split(/\s+/) : body.split(new RegExp(`\\n|${SEPARATOR.source}`));
+    const tags = new Map();
+    for (const piece of pieces) {
+      const tag = cleanKeyword(piece);
+      if (tag && !tags.has(lower(tag))) tags.set(lower(tag), known.get(lower(tag)) ?? tag);
+    }
+    return [...tags.values()].slice(0, KEYWORDS_MAX);
+  }
+
+  // ---------- 공유용 글 ----------
+
+  // 답의 첫 절("## …" 아래 첫 문단)을 한 줄로. 없으면 "".
+  function oneLineOf(insight) {
+    const lines = String(insight ?? "").split(/\r?\n/);
+    const start = lines.findIndex((line) => /^##\s/.test(line));
+    if (start < 0) return "";
+    const paragraph = [];
+    for (const line of lines.slice(start + 1)) {
+      if (/^#/.test(line)) break;
+      if (line.trim() === "") {
+        if (paragraph.length > 0) break;
+        continue;
+      }
+      paragraph.push(line.trim());
+    }
+    return oneSpace(paragraph.join(" ").replace(/^[-*]\s+/, "").split("**").join(""));
+  }
+
+  // 팀즈·카톡에 붙여 넣을 글: 제목, 한 줄, 주소.
+  function shareText({ title, url, insight }) {
+    return [oneSpace(String(title ?? "")), oneLineOf(insight), url].filter(Boolean).join("\n");
+  }
+
+  globalThis.__dualtrNotes = {
+    localDate,
+    fileTitle,
+    noteFileName,
+    uniqueName,
+    noteLabels,
+    sanitizeNoteBody,
+    buildNote,
+    readNoteHead,
+    noteKey,
+    rankKeywords,
+    cleanKeyword,
+    parseKeywords,
+    oneLineOf,
+    shareText,
+  };
+})();

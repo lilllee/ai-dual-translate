@@ -6,7 +6,8 @@ import { CONFIG } from "./lib/config.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { renderMarkdown } from "./lib/render.js";
-import { buildReadMessages } from "./lib/prompts.js";
+import { buildKeywordMessages, buildReadMessages } from "./lib/prompts.js";
+import { getVaultHandle, permissionOf, saveArticleNote } from "./lib/vault.js";
 import { batchFor, loadSettings, resolveService, targetLanguageOf } from "./lib/settings.js";
 import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
@@ -20,10 +21,11 @@ const CONTENT_FILES = [
   "content/rich.js",
   "content/article.js",
   "content/content.js",
+  "content/notes.js",
   "content/panel.js",
 ];
 const CONTENT_CSS = "content/inject.css";
-const READ_MENUS = { "dualtr-summary": "summary", "dualtr-analysis": "analysis" };
+const READ_MENUS = { "dualtr-summary": "summary", "dualtr-analysis": "analysis", "dualtr-insight": "insight" };
 
 // 번역문·요약을 브라우저가 켜져 있는 동안 기억한다 (메모리에만: 브라우저를 닫으면 사라진다).
 const cache = createCache(chrome.storage.session);
@@ -37,13 +39,15 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "toggle-translation") toggleTab(tab.id);
   else if (command === "summarize-page") openReader(tab.id, "summary");
   else if (command === "analyze-page") openReader(tab.id, "analysis");
+  else if (command === "insight-page") openReader(tab.id, "insight");
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
-  // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석
+  // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석 / 배울 점
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "dualtr-summary", title: t("actSummary"), contexts: ["page", "selection", "link"] });
     chrome.contextMenus.create({ id: "dualtr-analysis", title: t("actAnalysis"), contexts: ["page", "selection", "link"] });
+    chrome.contextMenus.create({ id: "dualtr-insight", title: t("actInsight"), contexts: ["page", "selection", "link"] });
   });
   // 처음 설치했을 때: 모델 서버를 정해야 쓸 수 있으므로 설정 화면을 안내와 함께 연다.
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("options/options.html?welcome=1") });
@@ -268,6 +272,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       openReader(message.tabId, message.mode).then(sendResponse);
       return true;
 
+    case "dualtr:ping": // 패널이 남기는 동안 20초마다 보낸다. 받는 것만으로 service worker 가 깨어 있다
+      break;
+
+    case "dualtr:saveNote": // 읽기 패널의 'Obsidian에 남기기'
+      saveNote(message).then(sendResponse);
+      return true;
+
+    case "dualtr:openOptions": // 패널(웹 페이지 안)에서는 설정 화면을 직접 열 수 없다
+      chrome.runtime.openOptionsPage();
+      break;
+
     case "dualtr:modelChanged": // 서버 오류로 멈춰 있던 탭이면, 새로 고른 모델로 이어서 번역한다
       tabState(message.tabId).then((state) => {
         if (!state?.active || !state.paused) return;
@@ -277,6 +292,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
   }
 });
+
+// 글 하나를 사용자가 고른 폴더에 노트로 남긴다: 폴더 훑기 → 키워드 묻기 → 쓰기 (lib/vault.js).
+// 쓰는 곳이 여기(service worker)인 까닭: 폴더 권한은 확장의 것이라, 웹 페이지 안의 패널은 쓸 수 없다.
+async function saveNote({ url, article, insight, overwrite }) {
+  try {
+    const root = await getVaultHandle();
+    if (!root) return { ok: false, code: "NO_FOLDER" };
+    // 권한을 묻는 물음은 여기서 띄울 수 없다: 설정 화면에서 사용자가 눌러야 한다.
+    if ((await permissionOf(root)) !== "granted") return { ok: false, code: "NEEDS_PERMISSION" };
+    const settings = await loadSettings();
+    // 키워드는 그때 고른 서버·모델로 묻는다. 모델을 고르지 않았으면 여기서 던지고, 노트는 키워드 없이 남는다.
+    const askKeywords = (existing) =>
+      chat(buildKeywordMessages({ title: article.title, insight, existing }), {
+        ...resolveService(settings),
+        requestTimeoutMs: CONFIG.reader.keywordTimeoutMs,
+      });
+    return await saveArticleNote({
+      root,
+      folder: settings.notesFolder,
+      url,
+      article,
+      insight,
+      languageName: targetLanguageOf(settings).name,
+      overwrite: !!overwrite,
+      askKeywords,
+    });
+  } catch (err) {
+    return { ok: false, code: "WRITE_FAILED", message: err?.message ?? String(err) };
+  }
+}
 
 // 탭의 모든 프레임에 보낸다. 받는 쪽은 응답하지 않으므로 "응답 없음" 오류는 무시한다.
 function broadcast(tabId, message) {

@@ -2,6 +2,19 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.4.0 — 2026-12-04
+
+Takeaways, and saving what you read to Obsidian.
+
+- New panel tab **Takeaways**: one line, what to take away, things to try. Opens from the popup, the right-click menu, or a shortcut you set (no default key).
+- **Save to Obsidian**: writes a note (address, tags, takeaways, original text) into a subfolder of the vault folder you choose in settings. Nothing is written unless you press it.
+- Keywords are picked when saving and written to the note's `tags` property, reusing the tags already in that folder so notes link up (tag pane, search, and the graph view with **Tags** turned on).
+- Saving the same article again asks before overwriting. A new note never takes the name of a file that is already there.
+- Text going into a note is cleaned so that opening it in Obsidian does not load or run anything: images, embeds, HTML, non-`http(s)` links, code-block language tags, Templater and Dataview markers. `#tags` and to-do boxes in the article stay plain text.
+- **Copy to share**: title, the one line, and the address, for pasting into a chat.
+- Settings page: folder, access and subfolder name. Access that survives a restart needs Chrome / Edge 122.
+- Fixed: an API key written to `config.local.json` after settings had been saved once was ignored, and the server answered HTTP 401. A saved server with an empty key now uses the key of the same server (same id and address) from the file.
+
 ## 0.3.0 — 2026-12-03
 
 Faster and less repeated work for translation and summaries.

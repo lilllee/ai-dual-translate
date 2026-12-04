@@ -19,6 +19,10 @@ body {
   gap: 8px;
   margin-top: 8px;
 }
+/* 셋째 단추(배울 점)는 아래 줄을 다 쓴다 */
+.reader #insight {
+  grid-column: 1 / -1;
+}
 
 .server {
   border: 1px solid var(--line);

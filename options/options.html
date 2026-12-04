@@ -30,6 +30,27 @@
       <h2 data-i18n="presetHeading"></h2>
       <div id="presets" class="presets"></div>
 
+      <!-- Obsidian 에 남기기: 폴더는 고르는 즉시 반영되고, 하위 폴더 이름은 아래 저장 단추로 저장된다 -->
+      <h1 data-i18n="vaultHeading"></h1>
+      <p class="lead" data-i18n="vaultLead"></p>
+      <section class="server vault">
+        <div class="row">
+          <span class="name" data-i18n="vaultFolder"></span>
+          <span id="vault-name" class="value"></span>
+          <span class="spacer"></span>
+          <button id="vault-pick" type="button" data-i18n="vaultPick"></button>
+          <button id="vault-forget" type="button" data-i18n="vaultForget" hidden></button>
+        </div>
+        <div class="row">
+          <span class="name" data-i18n="vaultPermission"></span>
+          <span id="vault-permission" class="status" role="status"></span>
+          <button id="vault-grant" type="button" data-i18n="vaultGrant" hidden></button>
+          <span id="vault-grant-hint" class="status" data-i18n="vaultGrantHint" hidden></span>
+        </div>
+        <label><span data-i18n="vaultSubfolder"></span> <input id="notes-folder" type="text" spellcheck="false" /></label>
+        <p class="status" data-i18n="vaultTwoStep"></p>
+      </section>
+
       <div class="actions">
         <button id="reset" type="button" data-i18n="reset"></button>
         <span class="spacer"></span>

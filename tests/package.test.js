@@ -24,7 +24,7 @@ test("최소 브라우저 버전을 밝힌다 (AbortSignal.any 가 116 부터)",
 });
 
 test("그보다 새 브라우저에서만 되는 기능은 쓰지 않는다", () => {
-  const files = ["background.js", "lib/ai-client.js", "lib/settings.js", "options/options.js", "popup/popup.js", "content/content.js", "content/panel.js"];
+  const files = ["background.js", "lib/ai-client.js", "lib/settings.js", "options/options.js", "popup/popup.js", "content/content.js", "content/panel.js", "content/notes.js", "lib/vault.js"];
   // 괄호 안은 그 기능이 들어온 크롬 버전
   const tooNew = /URL\.canParse|URL\.parse\(|Promise\.withResolvers|Array\.fromAsync|Object\.groupBy|Map\.groupBy/; // 120, 126, 119, 121, 117, 117
   for (const file of files) assert.doesNotMatch(readFileSync(join(ROOT, file), "utf8"), tooNew, file);

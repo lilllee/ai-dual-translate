@@ -68,7 +68,13 @@ test("화면 문구를 코드에 한국어로 직접 적지 않는다", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
-  const allowed = { "lib/config.js": /label: "[^"]*"/g, "lib/prompts.js": /Korean: \{[\s\S]*?\}/g }; // 언어 이름, 한국어 소제목
+  // 언어 이름, 한국어 소제목, 노트 안의 한국어 이름표 (화면이 아니라 번역할 언어를 따르는 글이다), 노트를 둘 폴더의 처음 이름 (화면 문구가 아니라 폴더 이름이다)
+  const allowed = {
+    "lib/config.js": /label: "[^"]*"/g,
+    "lib/prompts.js": /Korean: \{[\s\S]*?\}/g,
+    "content/notes.js": /Korean: \{[^\n]*\}/g,
+    "lib/settings.js": /"읽은 글"/g,
+  };
   for (const path of SOURCES) {
     let source = stripped(read(path));
     if (allowed[path]) source = source.replace(allowed[path], "");

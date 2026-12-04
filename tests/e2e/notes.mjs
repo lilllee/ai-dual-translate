@@ -1,0 +1,335 @@
+// 배울 점 뽑기와 Obsidian 에 남기기를 실제 브라우저에서 검사한다.
+// 모델은 이 파일 안의 가짜 OpenAI 호환 서버가 맡는다. 실제 서버(config.local.json)는 쓰지 않는다.
+// 폴더 고르는 창은 자동으로 누를 수 없어서, 브라우저가 주는 가상 폴더(OPFS)의 하위 디렉터리를 진짜 폴더 대신 쓴다.
+// 가상 폴더는 권한 없음과 Obsidian 이 켜진 폴더의 쓰기 실패를 재현하지 못한다. 그것은 단위 테스트(tests/vault.test.js)와 손으로 하는 확인이 맡는다.
+//   npm run test:e2e:notes
+//   BROWSER="C:\...\chrome.exe" HEADED=1 npm run test:e2e:notes
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { launch, sleep, waitFor } from "./harness.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+const failures = [];
+function check(name, ok, detail = "") {
+  console.log(`${ok ? "  ✔" : "  ✖"} ${name}${ok || detail === "" ? "" : `  →  ${detail}`}`);
+  if (!ok) failures.push(name);
+}
+
+// ---------- 가짜 모델 서버 + 검사용 페이지 ----------
+
+const PAGES = ["article.html", "article-div.html"];
+const readRequests = []; // 읽기 패널이 보낸 요청 (요약 · 분석 · 배울 점)
+const keywordRequests = []; // 남길 때 키워드를 묻는 요청
+let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
+
+// 배울 점의 답. 노트에 들어가면 안 되는 것들을 일부러 섞었다: 태그, 그림, 위키링크, 나쁜 링크, 그려지는 코드 블록, 플러그인 명령.
+const INSIGHT = [
+  '## 한 줄\n\n가짜 배울 점의 **요점**이다.\n\n## 배울 점\n\n- 기법: 첫째 <img src=x onerror="window.__xss=1"> ![추적](https://example.com/p.png)\n',
+  "- 조심할 것: [[가짜 링크]] 와 [나쁜 링크](javascript:window.__xss=1)\n\n```mermaid\ngraph TD; A[<%* tp.x %>]\n",
+  "```\n\n## 해 볼 것\n\n- `= this.file.name` 을 돌려 본다\n",
+];
+
+const server = createServer((req, res) => {
+  const path = req.url.split("?")[0];
+  if (path === "/v1/models") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ object: "list", data: [{ id: "fake-gpt" }] }));
+  }
+  if (path === "/v1/chat/completions") {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", async () => {
+      const body = JSON.parse(raw);
+      const system = body.messages[0].content;
+      const send = (content) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+
+      if (system.startsWith("You choose index keywords")) {
+        keywordRequests.push(body);
+        await sleep(300); // 두 번 눌렀을 때 첫 요청이 아직 끝나지 않았게
+        send(nextKeywords);
+      } else if (system.startsWith("You help a reader")) {
+        const first = body.messages[1].content;
+        readRequests.push({ body, first });
+        const insight = first.includes("Pull out what a reader should take away");
+        for (const chunk of insight ? INSIGHT : ["## 한 줄 요약\n\n가짜 요약."]) {
+          if (res.destroyed) return;
+          send(chunk);
+          await sleep(250);
+        }
+      } else {
+        // 번역 요청
+        const paragraphs = body.messages.at(-1).content.split("\n\n%%\n\n").length;
+        send(Array.from({ length: paragraphs }, (_, i) => `가짜 번역 ${i + 1}`).join("\n\n%%\n\n"));
+      }
+      res.end("data: [DONE]\n\n");
+    });
+    return;
+  }
+  const name = PAGES.find((page) => path === `/${page}`);
+  if (!name) {
+    res.writeHead(404);
+    return res.end();
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(readFileSync(join(HERE, name)));
+});
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+let browser;
+let exitCode = 1;
+let current = null; // 중단됐을 때 상태를 볼 페이지
+try {
+  // 화면 언어를 한국어로 맞춘다: 문구와 하위 폴더의 처음 이름("읽은 글")이 여기에 달려 있다.
+  browser = await launch({ lang: "ko" });
+  const { cdp, worker, openPage, command, contextMenu, tabIdOf, popupUrl, extensionUrl } = browser;
+  console.log(`브라우저: ${browser.product}`);
+
+  const servers = [{ id: "fake", name: "가짜 서버", baseUrl: origin + "/v1", apiKey: "test-key", body: {}, models: ["fake-gpt"] }];
+  await cdp.evaluate(worker, `chrome.storage.local.set({ settings: ${JSON.stringify({ servers, selected: { serverId: "fake", model: "fake-gpt" } })} })`);
+
+  // 패널 안(shadow root)을 들여다보는 도우미
+  const ROOT = "document.querySelector('.dualtr-panel-host')?.shadowRoot";
+  const reader = (page) => {
+    const q = (expr) => page.eval(`(() => { const root = ${ROOT}; if (!root) return null; return ${expr}; })()`);
+    return {
+      q,
+      isOpen: () => page.eval(`!!${ROOT}`),
+      selected: () => q("root.querySelector('[role=tab][aria-selected=true]')?.dataset.mode"),
+      headings: () => q("[...root.querySelectorAll('.answer h3')].map((h) => h.textContent)"),
+      click: (selector) => q(`(root.querySelector(${JSON.stringify(selector)}).click(), true)`),
+      text: (selector) => q(`root.querySelector(${JSON.stringify(selector)})?.innerText ?? null`),
+      done: () =>
+        waitFor(
+          "답 완성",
+          async () => {
+            const states = (await q("[...root.querySelectorAll('.answer')].map((a) => a.dataset.state)")) || [];
+            return states.length >= 1 && states.every((state) => state !== "streaming");
+          },
+          30000,
+        ),
+    };
+  };
+  const step = async (title, page) => {
+    console.log(`\n${title}`);
+    if (page) {
+      current = page;
+      await page.front();
+    }
+  };
+  // 배울 점을 열고 답이 다 올 때까지 기다린다.
+  const openInsight = async (page, url) => {
+    await page.front();
+    await command("insight-page", url);
+    const r = reader(page);
+    await waitFor("패널 열림", () => r.isOpen(), 10000);
+    await r.done();
+    return r;
+  };
+
+  // ===== [1] 배울 점을 여는 길 =====
+  const urlA = origin + "/article.html";
+  const a = await openPage(urlA);
+  await step("[1] 배울 점 열기", a);
+  const popup = await openPage(popupUrl(await tabIdOf(urlA)));
+  check("팝업에 배울 점 단추가 있다", (await popup.eval("document.querySelector('#insight')?.textContent ?? null")) === "이 글에서 배울 점");
+  await popup.close();
+
+  const ra = await openInsight(a, urlA);
+  check("배울 점 탭이 열리고 답이 그려진다", (await ra.selected()) === "insight" && JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄", "배울 점", "해 볼 것"]), `${await ra.selected()} ${JSON.stringify(await ra.headings())}`);
+  const sent = readRequests.at(-1)?.first ?? "";
+  check("배울 점 요청에 그 과제가 들어 있다", sent.includes("## 배울 점") && sent.includes("<article>"), sent.slice(-300));
+
+  await ra.click(".close");
+  await waitFor("패널 닫힘", async () => !(await ra.isOpen()), 5000);
+  await contextMenu("dualtr-insight", urlA);
+  await waitFor("패널 다시 열림", () => ra.isOpen(), 10000).catch(() => {});
+  check("우클릭 메뉴로도 열린다", (await ra.isOpen()) && (await ra.selected()) === "insight", String(await ra.selected()));
+
+  await ra.click("[data-mode=summary]");
+  await waitFor("요약", async () => ((await ra.headings()) || []).includes("한 줄 요약"), 15000).catch(() => {});
+  check("요약 탭은 그대로다", JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄 요약"]), JSON.stringify(await ra.headings()));
+
+  // ===== [2] 단추 줄 =====
+  const urlB = origin + "/article-div.html";
+  const b = await openPage(urlB);
+  await step("[2] 답 아래의 단추 줄", b);
+  await command("insight-page", urlB);
+  const rb = reader(b);
+  await waitFor("패널 열림", () => rb.isOpen(), 10000);
+  await waitFor("쓰는 중", async () => ((await rb.q("[...root.querySelectorAll('.answer')].map((a) => a.dataset.state)")) || []).includes("streaming"), 10000).catch(() => {});
+  const early = await rb.q("!!root.querySelector('.savebar')");
+  await rb.done();
+  await waitFor("단추 줄", () => rb.q("!!root.querySelector('.savebar')"), 5000).catch(() => {});
+  check("답이 다 오기 전에는 단추 줄이 없고, 다 오면 생긴다", early === false && (await rb.q("!!root.querySelector('.savebar')")) === true, `쓰는 중: ${early}`);
+  await rb.click("[data-mode=summary]");
+  await waitFor("요약", async () => ((await rb.headings()) || []).includes("한 줄 요약"), 15000).catch(() => {});
+  check("요약 탭에는 단추 줄이 없다", (await rb.q("!!root.querySelector('.savebar')")) === false);
+  await rb.click("[data-mode=insight]");
+  check("배울 점 탭으로 돌아오면 다시 있다", (await rb.q("!!root.querySelector('.savebar')")) === true);
+
+  // ===== [3] 폴더를 고르지 않았을 때 =====
+  await step("[3] 폴더를 고르지 않았을 때", b);
+  const saveState = (r) => r.text(".savestate");
+  const waitState = (r, prefix) => waitFor(`상태: ${prefix}`, async () => ((await saveState(r)) ?? "").startsWith(prefix), 15000).catch(() => {});
+  await rb.click(".save");
+  await waitState(rb, "저장할 폴더");
+  check("안내와 '설정 열기'가 보인다", (await saveState(rb)) === "저장할 폴더를 아직 고르지 않았습니다." && (await rb.text(".saveaction")) === "설정 열기", `${await saveState(rb)} / ${await rb.text(".saveaction")}`);
+  await rb.click(".saveaction");
+  const optionsUrl = extensionUrl("options/options.html");
+  await waitFor("설정 화면", () => browser.strays.some((url) => url.startsWith(optionsUrl)), 10000).catch(() => {});
+  check("'설정 열기'를 누르면 설정 화면이 열린다", browser.strays.some((url) => url.startsWith(optionsUrl)), JSON.stringify(browser.strays));
+
+  // ===== [4] 남기기 =====
+  // 확장의 페이지 안에서: 가상 폴더(OPFS)의 하위 디렉터리를 진짜 폴더 대신 넣고, 거기 쓰인 노트를 읽는다.
+  const ext = await openPage(optionsUrl);
+  const inExt = (body) => ext.eval(`(async () => { const vault = await import(chrome.runtime.getURL("lib/vault.js")); const opfs = await navigator.storage.getDirectory(); ${body} })()`);
+  const vault = {
+    install: () => inExt(`await opfs.removeEntry("vault", { recursive: true }).catch(() => {}); await vault.setVaultHandle(await opfs.getDirectoryHandle("vault", { create: true })); return true;`),
+    connect: () => inExt(`await vault.setVaultHandle(await opfs.getDirectoryHandle("vault", { create: true })); return true;`),
+    forget: () => inExt(`await vault.clearVaultHandle(); return true;`),
+    list: (folder) =>
+      inExt(`const names = []; try { const dir = await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(folder)}); for await (const name of dir.keys()) names.push(name); } catch {} return names.sort();`),
+    read: (folder, name) =>
+      inExt(`try { const dir = await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(folder)}); return await (await (await dir.getFileHandle(${JSON.stringify(name)})).getFile()).text(); } catch (err) { return "ERR " + err.name; }`),
+  };
+  const pad = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const FOLDER = "읽은 글";
+  await vault.install();
+
+  await step("[4] 남기기", a);
+  await ra.click("[data-mode=insight]");
+  const fileA = `${today} How service workers stay alive.md`;
+  await ra.click(".save");
+  await waitState(ra, "남겼습니다");
+  check("남기면 파일 이름과 키워드를 보여 준다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드: LLM, AI-safety`, await saveState(ra));
+  const noteA = await vault.read(FOLDER, fileA);
+  check("노트는 머리말(주소, 날짜, 태그), 정리, 원문 순서다", noteA.startsWith(`---\nurl: "${urlA}"\nsaved: ${today}\ntags:\n  - LLM\n  - AI-safety\n---\n## 한 줄\n`) && noteA.includes("\n## 원문\n\n"), noteA.slice(0, 200));
+  const original = noteA.split("\n## 원문\n\n")[1] ?? "";
+  check("원문 절에 글의 본문이 있다", original.includes("BODYMARK1") && original.includes("state has to live in storage"), original.slice(0, 200));
+  const kept = ["\\<img", "\\![추적]", "\\[\\[가짜 링크]]", "[나쁜 링크\\](javascript:", "`​= this.file.name`"].filter((piece) => !noteA.includes(piece));
+  const leaked = ["나쁜 링크](javascript:", "```mermaid", "<%", "<img"].filter((piece) => noteA.replaceAll("\\<img", "").includes(piece));
+  check("노트 안의 위험한 글은 다듬어져 있다", kept.length === 0 && leaked.length === 0, `빠진 것 ${JSON.stringify(kept)}, 남은 것 ${JSON.stringify(leaked)}`);
+  const asked = keywordRequests[0]?.messages[1].content ?? "";
+  check("키워드 요청은 제목과 정리만 보낸다 (원문은 보내지 않는다)", keywordRequests.length === 1 && asked.startsWith("<existing>\n(none)\n</existing>") && asked.includes("Title: How service workers stay alive") && asked.includes("가짜 배울 점") && !asked.includes("BODYMARK1"), asked.slice(0, 200));
+  check("키워드 요청은 고른 모델로 보낸다", keywordRequests[0]?.model === "fake-gpt", JSON.stringify(keywordRequests[0]?.model));
+
+  // ===== [5] 둘째 글 =====
+  await step("[5] 둘째 글: 쌓인 키워드를 다시 쓴다", b);
+  nextKeywords = "llm, RAG";
+  const before = keywordRequests.length;
+  await rb.click(".save");
+  await rb.click(".save"); // 두 번 눌러도
+  await waitState(rb, "남겼습니다");
+  await sleep(600);
+  check("두 번 눌러도 요청은 하나다", keywordRequests.length === before + 1, String(keywordRequests.length - before));
+  const askedB = keywordRequests.at(-1)?.messages[1].content ?? "";
+  check("둘째 글의 키워드 요청에 첫 글의 키워드가 들어 있다", askedB.startsWith("<existing>\nLLM, AI-safety\n</existing>"), askedB.slice(0, 80));
+  const filesAfterB = await vault.list(FOLDER);
+  const fileB = filesAfterB.find((name) => name !== fileA);
+  const noteB = fileB ? await vault.read(FOLDER, fileB) : "";
+  check("이미 있는 키워드는 그 표기로 적힌다", filesAfterB.length === 2 && noteB.includes("\ntags:\n  - LLM\n  - RAG\n---\n"), `${JSON.stringify(filesAfterB)} ${noteB.slice(0, 120)}`);
+
+  // ===== [6] 같은 글을 다시 남기기 =====
+  await step("[6] 같은 글을 다시 남기기", a);
+  const beforeAgain = keywordRequests.length;
+  await ra.click(".save");
+  await waitState(ra, "이미 남긴 글");
+  check("같은 글을 다시 남기면 묻는다 (모델은 부르지 않는다)", (await saveState(ra)) === `이미 남긴 글입니다: ${fileA}. 덮어쓸까요?` && (await ra.text(".saveaction")) === "덮어쓰기" && keywordRequests.length === beforeAgain, `${await saveState(ra)} / ${await ra.text(".saveaction")}`);
+  check("묻는 동안 노트는 그대로다", (await vault.read(FOLDER, fileA)) === noteA);
+  nextKeywords = "I cannot help with that request because it is unclear to me.";
+  await ra.click(".saveaction");
+  await waitState(ra, "남겼습니다");
+  check("키워드를 못 받아도 남기고, 그렇게 알린다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드는 뽑지 못했습니다.`, await saveState(ra));
+  const noteA2 = await vault.read(FOLDER, fileA);
+  check("덮어쓰기를 누르면 그 파일에 다시 쓴다 (새 파일을 만들지 않는다)", (await vault.list(FOLDER)).length === 2 && noteA2.startsWith(`---\nurl: "${urlA}"\nsaved: ${today}\n---\n## 한 줄\n`), noteA2.slice(0, 120));
+
+  // ===== [7] 공유용 복사 =====
+  await step("[7] 공유용 복사", a);
+  await cdp.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"], origin }).catch(() => {});
+  await ra.click(".share");
+  await waitFor("복사 알림", async () => (await ra.text(".share")) === "복사했습니다", 5000).catch(() => {});
+  check("복사하면 알려 준다", (await ra.text(".share")) === "복사했습니다", await ra.text(".share"));
+  // 윈도우의 클립보드는 줄바꿈을 CRLF 로 돌려준다.
+  const clip = (await a.eval("navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)")).replaceAll("\r\n", "\n");
+  check("제목, 한 줄, 주소 세 줄을 넣는다", clip === `How service workers stay alive\n가짜 배울 점의 요점이다.\n${urlA}`, JSON.stringify(clip));
+  check("그러는 동안 페이지에서 스크립트가 실행되지 않았다", (await a.eval("typeof window.__xss")) === "undefined" && (await b.eval("typeof window.__xss")) === "undefined");
+
+  // ===== [8] 설정 화면의 폴더 절 =====
+  // (폴더 고르는 창과 권한 물음은 자동으로 누를 수 없다. 그것은 손으로 확인한다.)
+  await vault.forget();
+  const opt = await openPage(optionsUrl);
+  await step("[8] 설정 화면의 폴더 절", opt);
+  const field = (selector, what = "textContent") => opt.eval(`document.querySelector(${JSON.stringify(selector)})?.${what} ?? null`);
+  const waitField = (selector, value) => waitFor(`${selector} = ${value}`, async () => (await field(selector)) === value, 8000).catch(() => {});
+  await waitField("#vault-name", "폴더를 고르지 않았습니다.");
+  check(
+    "폴더가 없으면 그렇게 보이고, 권한 허용·연결 끊기 단추는 없다",
+    (await field("#vault-name")) === "폴더를 고르지 않았습니다." && (await field("#vault-grant", "hidden")) === true && (await field("#vault-forget", "hidden")) === true && (await field("#vault-permission")) === "",
+    `${await field("#vault-name")} / ${await field("#vault-permission")}`,
+  );
+  check("하위 폴더 칸에 지금 이름이 들어 있다", (await field("#notes-folder", "value")) === FOLDER, await field("#notes-folder", "value"));
+
+  // 다른 탭에서 폴더가 정해진 뒤 이 화면으로 돌아오면 새로 읽는다.
+  await ext.front();
+  await vault.connect();
+  await opt.front();
+  await waitField("#vault-name", "vault");
+  check(
+    "폴더가 있으면 이름과 '허용됨'이 보인다 (화면이 다시 보일 때 새로 읽는다)",
+    (await field("#vault-name")) === "vault" && (await field("#vault-permission")) === "허용됨" && (await field("#vault-grant", "hidden")) === true && (await field("#vault-forget", "hidden")) === false,
+    `${await field("#vault-name")} / ${await field("#vault-permission")}`,
+  );
+
+  await opt.eval("document.querySelector('#vault-forget').click()");
+  await waitField("#vault-name", "폴더를 고르지 않았습니다.");
+  check("연결 끊기는 폴더만 잊는다 (노트는 그대로다)", (await field("#vault-name")) === "폴더를 고르지 않았습니다." && (await vault.list(FOLDER)).length === 2, JSON.stringify(await vault.list(FOLDER)));
+
+  await opt.eval("(() => { const input = document.querySelector('#notes-folder'); input.value = '  내/글 '; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#save').click(); })()");
+  await waitField("#saved", "저장했습니다.");
+  const stored = await cdp.evaluate(worker, "chrome.storage.local.get('settings').then((r) => r.settings.notesFolder)");
+  check("하위 폴더 이름은 저장 단추로 저장되고 정리된다", (await field("#notes-folder", "value")) === "내글" && stored === "내글", `${await field("#notes-folder", "value")} / ${stored}`);
+
+  await vault.connect();
+  await step("[9] 바꾼 하위 폴더에 남기기", b);
+  nextKeywords = "LLM";
+  await rb.click(".save");
+  await waitFor("새 폴더에 남김", async () => (await vault.list("내글")).length === 1, 15000).catch(() => {});
+  check("바꾼 하위 폴더에 남는다 (앞의 폴더는 그대로다)", (await vault.list("내글")).length === 1 && (await vault.list(FOLDER)).length === 2, `${JSON.stringify(await vault.list("내글"))} / ${await saveState(rb)}`);
+
+  // ===== [10] 확장이 새로고침된 뒤 (맨 끝에 둔다: 이 뒤로는 확장의 백그라운드에 말을 걸 수 없다) =====
+  // 열려 있던 탭의 패널은 옛 확장의 것이다. [남기기]를 누르면 "남기는 중…"에서 멈추지 않고, 페이지를 새로고침하라고 알려야 한다.
+  await step("[10] 확장이 새로고침된 뒤", b);
+  await cdp.evaluate(worker, "chrome.runtime.reload()").catch(() => {});
+  await sleep(1500);
+  await rb.click(".save");
+  await waitFor("새로고침 안내", async () => ((await saveState(rb)) ?? "").includes("새로고침"), 6000).catch(() => {});
+  check(
+    "확장이 새로고침된 뒤 남기기를 누르면 멈추지 않고, 페이지를 새로고침하라고 알린다",
+    (await saveState(rb)) === "남기지 못했습니다. 확장 프로그램이 새로고침됐습니다. 이 페이지를 새로고침해 주세요." &&
+      (await rb.q("root.querySelector('.save').disabled")) === false &&
+      (await rb.q("root.querySelector('.saveaction')")) === null,
+    `${await saveState(rb)} / 단추 꺼짐: ${await rb.q("root.querySelector('.save').disabled")}`,
+  );
+
+  console.log(failures.length ? `\n실패 ${failures.length}건:\n - ${failures.join("\n - ")}` : "\n모든 항목 통과");
+  exitCode = failures.length ? 1 : 0;
+} catch (err) {
+  console.error(`\n중단: ${err.stack || err.message}`);
+  if (current) {
+    const state = await current
+      .eval(`JSON.stringify({ url: location.href, panel: !!document.querySelector('.dualtr-panel-host'), thread: document.querySelector('.dualtr-panel-host')?.shadowRoot?.querySelector('.thread')?.innerText?.slice(0, 300) ?? null })`)
+      .catch((e) => e.message);
+    console.error(`상태: ${state} / 읽기 요청 ${readRequests.length}건, 키워드 요청 ${keywordRequests.length}건`);
+  }
+} finally {
+  await browser?.close();
+  server.close();
+  process.exit(exitCode);
+}

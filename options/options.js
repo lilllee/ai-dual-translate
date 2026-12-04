@@ -1,6 +1,7 @@
-// 설정 화면: 번역할 언어를 고르고, 모델 서버(주소·키·추가 요청 값)를 등록한다. 모델 선택은 팝업에서 한다.
+// 설정 화면: 번역할 언어를 고르고, 모델 서버(주소·키·추가 요청 값)를 등록하고, 노트를 남길 폴더를 정한다. 모델 선택은 팝업에서 한다.
 import { CONFIG } from "../lib/config.js";
 import { fetchModels, loadDefaults, loadSettings, probeAdvice, probeChat, probeModelFor, probeTranslate, saveSettings } from "../lib/settings.js";
+import { clearVaultHandle, getVaultHandle, permissionOf, setVaultHandle } from "../lib/vault.js";
 import "../content/i18n.js"; // 화면 문구
 
 const { t, localize } = globalThis.__dualtrI18n;
@@ -9,6 +10,15 @@ const list = document.querySelector("#servers");
 const template = document.querySelector("#server-template");
 const saved = document.querySelector("#saved");
 const language = document.querySelector("#language");
+const notesFolder = document.querySelector("#notes-folder");
+const vault = {
+  name: document.querySelector("#vault-name"),
+  pick: document.querySelector("#vault-pick"),
+  forget: document.querySelector("#vault-forget"),
+  permission: document.querySelector("#vault-permission"),
+  grant: document.querySelector("#vault-grant"),
+  grantHint: document.querySelector("#vault-grant-hint"),
+};
 
 localize(document);
 localize(template.content);
@@ -19,6 +29,32 @@ let settings = await loadSettings();
 for (const { code, label } of CONFIG.languages) language.append(new Option(label, code));
 render();
 renderPresets();
+renderVault();
+
+// 폴더는 고르는 즉시 반영된다 (저장 단추와 상관없다): 폴더 핸들은 설정이 아니라 IndexedDB 에 있다.
+vault.pick.addEventListener("click", async () => {
+  try {
+    await setVaultHandle(await showDirectoryPicker({ mode: "readwrite", id: "dualtr-vault" }));
+  } catch (err) {
+    if (err?.name !== "AbortError") say(err.message, true); // AbortError: 창을 그냥 닫았다
+  }
+  renderVault();
+});
+// 폴더를 잊을 뿐이다. 남긴 노트는 그대로 둔다.
+vault.forget.addEventListener("click", async () => {
+  await clearVaultHandle();
+  renderVault();
+});
+// 권한을 묻는 물음은 이 화면에서 사용자가 눌렀을 때만 띄울 수 있다 (패널이나 백그라운드에서는 안 된다).
+vault.grant.addEventListener("click", async () => {
+  const handle = await getVaultHandle();
+  await handle?.requestPermission({ mode: "readwrite" }).catch(() => {});
+  renderVault();
+});
+// 이 화면을 열어 둔 사이에 권한이 바뀔 수 있다 (브라우저가 거두거나, 다른 탭에서 폴더를 바꾸거나).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") renderVault();
+});
 
 document.querySelector("#reset").addEventListener("click", async () => {
   settings = structuredClone(await loadDefaults());
@@ -27,8 +63,20 @@ document.querySelector("#reset").addEventListener("click", async () => {
 });
 document.querySelector("#save").addEventListener("click", save);
 
+// 폴더와 권한. 브라우저는 "이번만 허용"과 "방문할 때마다 허용"을 구분해 알려 주지 않으므로 "허용됨"까지만 말한다.
+async function renderVault() {
+  const handle = await getVaultHandle().catch(() => null);
+  const granted = !!handle && (await permissionOf(handle)) === "granted";
+  vault.name.textContent = handle ? handle.name : t("vaultNone");
+  vault.forget.hidden = !handle;
+  vault.permission.className = granted ? "status ok" : "status bad";
+  vault.permission.textContent = !handle ? "" : granted ? t("vaultGranted") : t("vaultNeedsGrant");
+  vault.grant.hidden = vault.grantHint.hidden = !handle || granted;
+}
+
 function render() {
   language.value = settings.targetLanguage;
+  notesFolder.value = settings.notesFolder;
   list.textContent = "";
   settings.servers.forEach(addCard);
 }
@@ -190,7 +238,7 @@ async function save() {
     say(t("urlInvalid"), true);
     return;
   }
-  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value });
+  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, notesFolder: notesFolder.value });
   render(); // 정리된 값(공백 제거 등)으로 다시 보여 준다
   say(t("saved"));
 }

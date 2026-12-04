@@ -16,7 +16,12 @@
       if (block.kind === "heading") line = `${"#".repeat(Math.min(Math.max(block.level, 1), 4))} ${text}`;
       else if (block.kind === "item") line = `- ${text}`;
       else if (block.kind === "quote") line = `> ${text}`;
-      else if (block.kind === "code") line = "```\n" + text + "\n```";
+      else if (block.kind === "code") {
+        // 울타리는 코드 안의 가장 긴 백틱 줄보다 길게 쓴다: Markdown 을 설명하는 글의 코드에는 ``` 가 들어 있다.
+        const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+        const fence = "`".repeat(Math.max(3, longest + 1));
+        line = fence + "\n" + text + "\n" + fence;
+      }
       else line = text;
 
       // 이어진 목록 항목은 한 줄씩, 그 밖에는 빈 줄로 나눈다.

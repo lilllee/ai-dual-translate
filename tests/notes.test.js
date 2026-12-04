@@ -1,0 +1,288 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "../content/notes.js";
+import { renderMarkdown } from "../lib/render.js";
+
+// 노트에 들어가는 글 만들기 (content/notes.js): 파일 이름, 노트 본문, 믿을 수 없는 글 다듬기, 키워드.
+const {
+  localDate,
+  fileTitle,
+  noteFileName,
+  uniqueName,
+  sanitizeNoteBody,
+  buildNote,
+  readNoteHead,
+  rankKeywords,
+  parseKeywords,
+  oneLineOf,
+  shareText,
+} = globalThis.__dualtrNotes;
+
+test("파일 이름: 날짜 + 제목, 못 쓰는 글자는 뺀다", () => {
+  assert.equal(noteFileName({ title: 'A/B: "C"? <D> [E] #F', url: "https://example.com/x", date: "2026-12-04" }), "2026-12-04 A B C D E F.md");
+});
+test("파일 이름: 끝의 점과 빈칸을 떼고 80자에서 자른다", () => {
+  assert.equal(fileTitle("Hello world... ", "x"), "Hello world");
+  assert.equal(fileTitle("가".repeat(200), "x").length, 80);
+  assert.equal(fileTitle("a\nb\tc", "x"), "a b c");
+});
+test("파일 이름: 제목에서 남는 것이 없으면 사이트 이름", () => {
+  assert.equal(noteFileName({ title: "???", url: "https://blog.example.com/p/1", date: "2026-12-04" }), "2026-12-04 blog.example.com.md");
+  assert.equal(noteFileName({ title: "", url: "https://blog.example.com/p/1", date: "2026-12-04" }), "2026-12-04 blog.example.com.md");
+});
+test("이름이 겹치면 2, 3 을 붙인다", () => {
+  assert.equal(uniqueName("a.md", new Set()), "a.md");
+  assert.equal(uniqueName("a.md", new Set(["a.md", "a 2.md"])), "a 3.md");
+});
+test("이름 겹침은 대소문자를 가리지 않는다 (윈도우)", () => {
+  assert.equal(uniqueName("A.md", new Set(["a.md"])), "A 2.md");
+});
+test("날짜는 PC 의 현지 날짜", () => {
+  assert.equal(localDate(new Date(2026, 11, 4, 23, 59)), "2026-12-04");
+});
+
+// ---------- 다듬기: 글자를 지우지 않고, 표시가 글자로만 읽히게 백슬래시나 보이지 않는 글자를 더한다 ----------
+
+test("다듬기: 코드 블록 밖의 태그·그림·위키링크를 글자로 만든다", () => {
+  assert.equal(sanitizeNoteBody('a <img src=x> ![p](https://e.com/p.png) [[Note]] ![[embed]]'),
+    'a \\<img src=x> \\![p](https://e.com/p.png) \\[\\[Note]] !\\[\\[embed]]');
+});
+test("다듬기: http(s) 가 아닌 링크는 링크가 되지 못하게 한다", () => {
+  assert.equal(sanitizeNoteBody("[ok](https://e.com) [bad](javascript:alert(1)) [app](obsidian://open)"),
+    "[ok](https://e.com) [bad\\](javascript:alert(1)) [app\\](obsidian://open)");
+});
+test("다듬기: 여러 줄에 걸친 링크, 대괄호가 겹친 링크, 코드가 든 링크도 http(s) 만", () => {
+  assert.equal(sanitizeNoteBody("[글\n계속](\njavascript:x)"), "[글\n계속\\](\njavascript:x)");
+  assert.equal(sanitizeNoteBody("[a [b] c](javascript:x)"), "[a [b] c\\](javascript:x)");
+  assert.equal(sanitizeNoteBody("[`x`](javascript:y) [`z`](https://e.com)"), "[`x`\\](javascript:y) [`z`](https://e.com)");
+});
+test("다듬기: 참조 정의의 주소도 http(s) 만. 각주 정의는 그대로 둔다", () => {
+  assert.equal(sanitizeNoteBody("[a]: javascript:alert(1)\n[b]: https://e.com"), "[a\\]: javascript:alert(1)\n[b]: https://e.com");
+  assert.equal(sanitizeNoteBody("[^1]: 각주 글"), "[^1]: 각주 글");
+});
+test("다듬기: 코드 블록 안은 그대로 두되 언어 표시는 뗀다", () => {
+  assert.equal(sanitizeNoteBody("```mermaid\ngraph <a> [[b]]\n```"), "```\ngraph <a> [[b]]\n```");
+  assert.equal(sanitizeNoteBody("~~~dataviewjs\nx\n~~~"), "~~~\nx\n~~~");
+});
+test("다듬기: 들여 쓴 울타리는 맨 앞으로 옮긴다 (어디서나 같은 코드 블록으로 읽히게)", () => {
+  // 들여 쓴 울타리가 코드 블록인지는 앞뒤(목록 안인지)에 따라 달라진다. 맨 앞의 울타리는 한 가지로만 읽힌다.
+  assert.equal(sanitizeNoteBody("- 항목\n    ```mermaid\n    graph TD\n    ```"), "- 항목\n```\ngraph TD\n```");
+  assert.equal(sanitizeNoteBody(" ```\ncode\n```\n<img src=x>"), "```\ncode\n```\n\\<img src=x>");
+  assert.equal(sanitizeNoteBody("- a\n  ```\n  code\n\n밖 <img src=x>"), "- a\n```\ncode\n\n밖 <img src=x>\n```");
+});
+test("다듬기: 목록 표시나 인용 표시 뒤의 울타리는 울타리가 되지 못하게 한다", () => {
+  assert.equal(sanitizeNoteBody("> ```dataview\n> LIST\n> ```"), "> \\`\\`\\`dataview\n> LIST\n> \\`\\`\\`");
+  assert.equal(sanitizeNoteBody("- ~~~mermaid"), "- \\~\\~\\~mermaid");
+});
+test("다듬기: 닫는 울타리는 여는 것과 같은 글자, 같거나 긴 길이여야 한다", () => {
+  assert.equal(sanitizeNoteBody("````\n```\n<img src=x>\n```\n````\n<b>"), "````\n```\n<img src=x>\n```\n````\n\\<b>");
+  assert.equal(sanitizeNoteBody("```\n~~~\n<img src=x>\n```\n<b>"), "```\n~~~\n<img src=x>\n```\n\\<b>");
+});
+test("다듬기: 닫히지 않은 코드 블록을 닫는다", () => {
+  assert.equal(sanitizeNoteBody("글\n```js\nconst a = 1;"), "글\n```\nconst a = 1;\n```");
+});
+test("다듬기: 백틱 세 개로 감싼 인라인 코드는 울타리가 아니다", () => {
+  assert.equal(sanitizeNoteBody("```a<b``` 뒤 <c>"), "```a<b``` 뒤 \\<c>");
+});
+test("다듬기: 같은 줄에서 닫히지 않은 백틱은 코드를 열지 못하게 한다 (코드는 줄을 넘어 이어질 수 있다)", () => {
+  assert.equal(sanitizeNoteBody("a ` <img src=x>"), "a \\` \\<img src=x>");
+  assert.equal(sanitizeNoteBody("a ``\n`` <img src=x> ``"), "a \\`\\`\n`` <img src=x> ``");
+});
+test("다듬기: 인라인 코드 안의 대괄호·괄호는 건드리지 않는다", () => {
+  assert.equal(sanitizeNoteBody("`handlers[name](event)` 를 부른다"), "`handlers[name](event)` 를 부른다");
+});
+test("다듬기: 이미 백슬래시가 붙은 태그를 되살리지 않는다", () => {
+  // "\<" 에 백슬래시를 하나 더 붙이면 "\\<" 가 되어 태그가 살아난다.
+  assert.equal(sanitizeNoteBody("\\<img src=x> \\\\<img src=y>"), "\\<img src=x> \\\\\\<img src=y>");
+  assert.equal(sanitizeNoteBody("\\[[a]] \\![p](https://e.com/p.png)"), "\\[\\[a]] \\![p](https://e.com/p.png)");
+});
+test("다듬기: 백슬래시가 붙은 백틱은 인라인 코드를 열지 않는다", () => {
+  assert.equal(sanitizeNoteBody("\\`<img src=x>`"), "\\`\\<img src=x>\\`");
+});
+test("다듬기: 수식·주석 표시가 울타리나 백틱을 삼키지 못하게 한다", () => {
+  // Obsidian 은 $ … $ (수식)와 %% … %% (주석) 안의 백틱을 코드로 보지 않는다. 그러면 그 뒤의 태그가 코드 밖에 놓인다.
+  assert.equal(sanitizeNoteBody("$$\n```\n$$\n<img src=x>\n```"), "\\$\\$\n```\n$$\n<img src=x>\n```");
+  assert.equal(sanitizeNoteBody("%%\n```\n%%\n<img src=x>\n```"), "%\u200B%\n```\n%%\n<img src=x>\n```");
+  assert.equal(sanitizeNoteBody("값은 $5 이고 100%%%"), "값은 \\$5 이고 100%\u200B%\u200B%");
+});
+test("다듬기: Templater 표시는 코드 블록 안에서도 끊는다", () => {
+  assert.equal(sanitizeNoteBody("```\n<%* tp.x() %>\n```"), "```\n<\u200B%* tp.x() %>\n```");
+  assert.ok(!sanitizeNoteBody("밖 <% x %>").includes("<%"));
+});
+test("다듬기: 인라인 코드는 그대로, Dataview 인라인 질의만 끊는다 (앞에 빈칸이 있어도)", () => {
+  assert.equal(sanitizeNoteBody("`<div>` 와 `= this.file.name` 와 `$= dv.x`"), "`<div>` 와 `\u200B= this.file.name` 와 `\u200B$= dv.x`");
+  assert.equal(sanitizeNoteBody("` = this.file.name ` 와 ` $= dv.current() `"), "` \u200B= this.file.name ` 와 ` \u200B$= dv.current() `");
+});
+test("다듬기: 본문의 #태그와 할 일 표시가 내 vault 의 태그·할 일이 되지 않게 한다", () => {
+  assert.equal(sanitizeNoteBody("#todo (#project/alpha) 색 #fff\n\n- [ ] 남의 할 일\n1. [x] 끝낸 일"), "\\#todo (\\#project/alpha) 색 \\#fff\n\n- \\[ ] 남의 할 일\n1. \\[x] 끝낸 일");
+  // 제목, 낱말 안의 #, 주소 안의 # 는 태그가 아니다.
+  const plain = "## 제목\n\nC# 과 a#b 와 https://e.com/a#frag 와 https://e.com/#/route";
+  assert.equal(sanitizeNoteBody(plain), plain);
+});
+test("다듬기: 줄바꿈이 CR 뿐이어도 줄로 읽는다", () => {
+  assert.equal(sanitizeNoteBody("x\r```dataview\rLIST\r```"), "x\n```\nLIST\n```");
+  assert.equal(sanitizeNoteBody("a\r\nb"), "a\nb");
+});
+test("다듬기: 평범한 기술 글은 읽을 수 있는 모습으로 남는다", () => {
+  assert.equal(sanitizeNoteBody("if a < b and List<T> then x[[0]] is `Map<K, V>`"), "if a \\< b and List\\<T> then x\\[\\[0]] is `Map<K, V>`");
+  assert.equal(sanitizeNoteBody("| a | b |\n| --- | --- |\n| `x<y` | 1 < 2 |"), "| a | b |\n| --- | --- |\n| `x<y` | 1 \\< 2 |");
+  assert.equal(sanitizeNoteBody("- 설치\n  ```bash\n  cat <<EOF > a.txt\n  arr[[0]]\n  EOF\n  ```"), "- 설치\n```\ncat <<EOF > a.txt\narr[[0]]\nEOF\n```");
+});
+
+// ---------- 다듬기를 피해 가려는 글: 다듬은 글을 실제로 그려 본다 ----------
+
+const IMG = "![x](https://evil.example/p.png)";
+const BYPASSES = {
+  "한 칸 들여 쓴 여는 울타리 + 맨 앞의 닫는 울타리": ` \`\`\`\ncode\n\`\`\`\n${IMG}`,
+  "세 칸 들여 쓴 여는 울타리": `   \`\`\`\ncode\n\`\`\`\n${IMG} [[Secret]] <img src=https://evil.example/q.png>`,
+  "줄을 넘는 인라인 코드": `a \`\n\` ${IMG} \``,
+  "줄을 넘는 인라인 코드 (백틱 둘)": "a ``\n`` ![[Secret note]] ``",
+  "목록 표시와 같은 줄의 울타리": '- ```dataview\n  TABLE file.name FROM ""\n  ```',
+  "번호 목록 + dataviewjs": "1. ```dataviewjs\n   dv.paragraph(app.vault.getName())\n   ```",
+  "인용 안의 목록": "> - ```mermaid\n>   graph TD; A-->B\n>   ```",
+  "빈 링크 사이에 낀 Templater 표시": "<[](x:)%* tp.system.prompt(1) %>",
+  "NUL 사이에 낀 Templater 표시": "<\u0000%* tp.system.prompt(1) %>",
+  "빈 링크 사이에 낀 울타리": '``[](x:)`dataview\n\nTABLE file.name FROM ""\n\n``[](x:)`',
+  "빈 링크로 만든 울타리로 안팎 뒤집기": "``[](x:)`\n\n```\n" + IMG + "\n```",
+  "줄바꿈이 CR 뿐": "x\r```dataview\rLIST\r```\r" + IMG,
+  "Dataview 인라인 질의: 앞에 빈칸": "` = this.file.name ` 와 ` $= dv.current() `",
+  "겹친 괄호 두 겹": "[a](obsidian://x(y(z)))",
+  "이름 안의 \\]": "[a\\]](obsidian://open?vault=v)",
+  "인용 안의 참조 정의": "[a][b]\n\n> [b]: obsidian://open?vault=v",
+  "목록 안의 참조 정의": "[a][b]\n\n- [b]: file:///C:/Windows/System32/calc.exe",
+  "다음 줄에 주소가 있는 참조 정의": "[a][b]\n\n[b]:\n  obsidian://open?vault=v",
+  "수식 안의 백틱": "$a`$ " + IMG + " `",
+  "코드 두 개 사이의 빈 링크": "`" + IMG + "`[](x:)``b``",
+  "물결 울타리를 만드는 빈 링크": "~[](x:)~~mermaid\ngraph TD\n~~~",
+  "pre 하나로 만든 울타리 뒤집기": "```\nx\n```\n ```\ny\n```\n" + IMG + "\n```",
+};
+
+for (const [name, input] of Object.entries(BYPASSES)) {
+  test(`다듬기를 피해 가려는 글: ${name}`, () => {
+    const out = sanitizeNoteBody(input);
+    const html = renderMarkdown(out);
+    assert.ok(!/<img|<iframe|language-/.test(html), `그렸더니 그림이나 언어 표시가 남았다: ${html}`);
+    for (const [, href] of html.matchAll(/href="([^"]*)"/g)) assert.match(href, /^https?:\/\//, `http(s) 가 아닌 링크가 남았다: ${html}`);
+    assert.ok(!out.includes("<%"), `Templater 표시가 남았다: ${JSON.stringify(out)}`);
+    assert.ok(!/(^|[^\\])(\\\\)*\$/.test(out.replace(/```[\s\S]*?```|`[^`\n]*`/g, "")), `수식 표시가 남았다: ${JSON.stringify(out)}`);
+    assert.equal(sanitizeNoteBody(out), out, "다시 다듬으면 달라진다");
+  });
+}
+
+// ---------- 노트 ----------
+
+test("노트: 머리말(주소, 날짜, 태그), 정리, 원문 순서", () => {
+  const note = buildNote({ url: "https://e.com/a", saved: "2026-12-04", keywords: ["LLM", "AI safety"],
+    insight: "## 한 줄\n요점.", text: "본문 첫 줄.", truncated: false, languageName: "Korean" });
+  assert.equal(note, '---\nurl: "https://e.com/a"\nsaved: 2026-12-04\ntags:\n  - LLM\n  - AI-safety\n---\n## 한 줄\n요점.\n\n## 원문\n\n본문 첫 줄.\n');
+});
+test("노트: 키워드가 없으면 tags 가 없다. 영어 이름표", () => {
+  const note = buildNote({ url: "https://e.com/a", saved: "2026-12-04", keywords: [], insight: "x", text: "y", truncated: false, languageName: "English" });
+  assert.equal(note, '---\nurl: "https://e.com/a"\nsaved: 2026-12-04\n---\nx\n\n## Original\n\ny\n');
+});
+test("노트: YAML 이 숫자나 참·거짓으로 읽을 태그는 따옴표로 감싼다", () => {
+  const note = buildNote({ url: "https://e.com/a", saved: "2026-12-04", keywords: ["3D printing", "true", "LLM", "llm"], insight: "x", text: "y", truncated: false, languageName: "Korean" });
+  assert.ok(note.includes('tags:\n  - "3D-printing"\n  - "true"\n  - LLM\n---\n'), note);
+});
+test("노트: 잘린 글은 원문 첫 줄에 알린다", () => {
+  const note = buildNote({ url: "https://e.com/a", saved: "2026-12-04", keywords: [], insight: "x", text: "y", truncated: true, chars: 120000, totalChars: 154000, languageName: "Korean" });
+  assert.ok(note.includes("## 원문\n\n앞 120,000자만 담았습니다 (전체 154,000자).\n\ny\n"));
+});
+test("노트: 정리가 코드 블록을 닫지 않고 끝나도 원문 제목은 코드 블록 밖에 있다", () => {
+  const note = buildNote({ url: "https://e.com/a", saved: "2026-12-04", keywords: [], insight: "```\n열림", text: "```mermaid\nx\n```", truncated: false, languageName: "Korean" });
+  assert.ok(note.includes("```\n열림\n```\n\n## 원문\n\n```\nx\n```\n"));
+});
+test("노트: 주소 안의 Templater 표시도 끊는다 (Templater 는 머리말도 읽는다)", () => {
+  const note = buildNote({ url: "https://e.com/<%tp.x()%>", saved: "2026-12-04", keywords: [], insight: "x", text: "y", truncated: false, languageName: "Korean" });
+  assert.ok(!note.includes("<%"));
+});
+
+test("앞부분 읽기: 우리가 쓴 노트에서 주소와 태그를 읽는다 (원문이 --- 로 시작해도)", () => {
+  const url = 'https://e.com/a?q="x"\\n';
+  const note = buildNote({ url, saved: "2026-12-04", keywords: ["LLM", "AI safety"], insight: "---\nurl: \"https://evil\"\ntags:\n  - 가짜\n---", text: "---\n[[가짜]]", truncated: false, languageName: "Korean" });
+  assert.deepEqual(readNoteHead(note.slice(0, 4096)), { url, keywords: ["LLM", "AI-safety"] });
+});
+test("앞부분 읽기: Obsidian 이 머리말을 다시 써도 읽는다 (따옴표 없는 url, 순서가 바뀐 속성, 다른 모양의 tags)", () => {
+  assert.deepEqual(readNoteHead("---\ntags:\n  - 읽음\n  - LLM\nurl: https://e.com/a\nsaved: 2026-12-04\n---\n글\n"), { url: "https://e.com/a", keywords: ["읽음", "LLM"] });
+  assert.deepEqual(readNoteHead("---\nurl: 'https://e.com/a'\ntags: [LLM, \"AI-safety\"]\n---\n"), { url: "https://e.com/a", keywords: ["LLM", "AI-safety"] });
+  assert.deepEqual(readNoteHead("---\nurl: https://e.com/a\ntags: LLM, RAG\n---\n"), { url: "https://e.com/a", keywords: ["LLM", "RAG"] });
+  assert.deepEqual(readNoteHead('---\nurl: https://e.com/a\ntags:\n- "#LLM"\n\nsaved: 2026-12-04\n---\n'), { url: "https://e.com/a", keywords: ["LLM"] });
+  assert.deepEqual(readNoteHead("--- \nURL: https://e.com/a\n---  \n"), { url: "https://e.com/a", keywords: [] });
+});
+test("앞부분 읽기: 처음 형식(본문 첫 줄의 키워드 링크)으로 남긴 노트도 읽는다", () => {
+  assert.deepEqual(readNoteHead('---\nurl: "https://e.com"\nsaved: 2026-12-04\n---\n키워드: [[LLM|엘엘엠]], [[AI safety]]\n'), { url: "https://e.com", keywords: ["LLM", "AI-safety"] });
+  assert.deepEqual(readNoteHead('---\nurl: "https://e.com"\nsaved: 2026-12-04\n---\n\nKeywords: [[LLM]]\n'), { url: "https://e.com", keywords: ["LLM"] });
+});
+test("앞부분 읽기: 태그가 없는 노트에서 정리의 [[…]] 를 키워드로 읽지 않는다", () => {
+  for (const insight of ["[[가짜]] 로 시작하는 답", "`[[가짜]]` 로 시작하는 답"]) {
+    const note = buildNote({ url: "https://e.com/a", saved: "2026-12-04", keywords: [], insight, text: "y", truncated: false, languageName: "Korean" });
+    assert.deepEqual(readNoteHead(note), { url: "https://e.com/a", keywords: [] });
+  }
+});
+test("앞부분 읽기: 우리 노트가 아니면 null", () => {
+  for (const head of ["# 그냥 노트", "---\ntags: [a]\n---\n글", '---\nurl: "https://e.com"\n', ""]) assert.equal(readNoteHead(head), null);
+});
+
+// ---------- 키워드 (Obsidian 태그로 쓴다: 공백은 "-", 태그에 못 쓰는 글자는 뺀다) ----------
+
+test("키워드: 쉼표로 나누고 글머리표·따옴표·대괄호·강조 표시를 뗀다", () => {
+  assert.deepEqual(parseKeywords('- "LLM", [[AI safety]], `RAG`.'), ["LLM", "AI-safety", "RAG"]);
+  assert.deepEqual(parseKeywords("**LLM**, *RAG*, __AI safety__"), ["LLM", "RAG", "AI-safety"]);
+  assert.deepEqual(parseKeywords("1. LLM\n2. RAG\n3. GPU export controls"), ["LLM", "RAG", "GPU-export-controls"]);
+});
+test("키워드: 이미 있는 표기에 맞추고, 중복을 버리고, 7개까지", () => {
+  assert.deepEqual(parseKeywords("llm, LLM, ai Safety, a, b, c, d, e, f", ["LLM", "AI-safety"]), ["LLM", "AI-safety", "a", "b", "c", "d", "e"]);
+  assert.equal(parseKeywords(Array.from({ length: 50 }, (_, i) => `k${i}`).join(", ")).length, 7);
+});
+test("키워드: 태그에 못 쓰는 글자", () => {
+  assert.deepEqual(parseKeywords("a|b, c#d, [[e]], x/y"), ["ab", "cd", "e", "x-y"]);
+  assert.deepEqual(parseKeywords("C++, C#, .NET, Node.js"), ["Cpp", "Csharp", "dotNET", "Nodejs"]);
+  assert.deepEqual(parseKeywords("2.5D graphics, 3D printing"), ["2-5D-graphics", "3D-printing"]);
+  // 숫자뿐인 것은 Obsidian 태그가 될 수 없다.
+  assert.deepEqual(parseKeywords("2024, 12, LLM"), ["LLM"]);
+});
+test("키워드: 앞에 붙은 이름표는 뗀다", () => {
+  assert.deepEqual(parseKeywords("Keywords: LLM, RAG"), ["LLM", "RAG"]);
+  assert.deepEqual(parseKeywords("키워드: LLM"), ["LLM"]);
+  assert.deepEqual(parseKeywords("Here are the keywords: LLM, RAG"), ["LLM", "RAG"]);
+});
+test("키워드: 문장, 거절, 생각을 적은 부분은 키워드가 아니다", () => {
+  assert.deepEqual(parseKeywords("I cannot help with that request because the note is empty and unclear."), []);
+  assert.deepEqual(parseKeywords("I cannot help with that request, the note seems to be empty."), []);
+  assert.deepEqual(parseKeywords("I can't help with that."), []);
+  assert.deepEqual(parseKeywords("죄송하지만 도와드릴 수 없습니다."), []);
+  assert.deepEqual(parseKeywords("<think>\nThe note is about service workers.\n</think>\n\nLLM, AI safety"), ["LLM", "AI-safety"]);
+  assert.deepEqual(parseKeywords("<think>\n끝나지 않은 생각, 그리고"), []);
+  assert.deepEqual(parseKeywords("Here are the keywords:\nLLM, RAG, AI safety"), ["LLM", "RAG", "AI-safety"]);
+  assert.deepEqual(parseKeywords("LLM, RAG, and AI safety."), ["LLM", "RAG", "AI-safety"]);
+  assert.deepEqual(parseKeywords(""), []);
+});
+test("키워드: 쉼표 대신 다른 것으로 나눈 답", () => {
+  assert.deepEqual(parseKeywords("LLM · RAG · AI safety"), ["LLM", "RAG", "AI-safety"]);
+  assert.deepEqual(parseKeywords("LLM | RAG | AI safety"), ["LLM", "RAG", "AI-safety"]);
+  // 태그로 쓴다는 것을 아는 모델은 해시태그로 답하기도 한다.
+  assert.deepEqual(parseKeywords("#LLM #RAG #AI-safety"), ["LLM", "RAG", "AI-safety"]);
+});
+test("키워드: 다섯 낱말까지", () => {
+  assert.deepEqual(parseKeywords("large language model fine tuning"), ["large-language-model-fine-tuning"]);
+  assert.deepEqual(parseKeywords("one two three four five six"), []);
+});
+test("키워드 순위: 많이 쓰인 순, 같으면 먼저 나온 순", () => {
+  assert.deepEqual(rankKeywords([["a", "b"], ["b", "c"], ["c", "b"]], 2), ["b", "c"]);
+});
+
+test("한 줄: 첫 절의 첫 문단", () => {
+  assert.equal(oneLineOf("## 한 줄\n\n**요점**이다.\n둘째 줄.\n\n## 배울 점\n- x"), "요점이다. 둘째 줄.");
+  assert.equal(oneLineOf("제목 없는 답"), "");
+});
+test("공유용 글: 제목, 한 줄, 주소", () => {
+  assert.equal(shareText({ title: "T", url: "https://e.com", insight: "## 한 줄\n요점." }), "T\n요점.\nhttps://e.com");
+  assert.equal(shareText({ title: "T", url: "https://e.com", insight: "" }), "T\nhttps://e.com");
+});
+test("같은 글을 가리는 열쇠: 글 안의 자리(#제목)는 떼고, 주소로 쓰이는 #/ 와 #! 는 남긴다", () => {
+  const { noteKey } = globalThis.__dualtrNotes;
+  assert.equal(noteKey("https://e.com/a#intro"), "https://e.com/a");
+  assert.equal(noteKey("https://e.com/a"), "https://e.com/a");
+  assert.equal(noteKey("https://e.com/#/post/1"), "https://e.com/#/post/1");
+  assert.equal(noteKey("https://e.com/#!/post/1"), "https://e.com/#!/post/1");
+});

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_SETTINGS,
   batchFor,
+  cleanFolderName,
+  defaultNotesFolder,
   defaultTargetLanguage,
   defaultsFrom,
   endpoints,
@@ -92,6 +94,23 @@ test("저장된 서버 목록과 선택을 그대로 살린다", () => {
   const settings = normalizeSettings({ servers: [server()], selected: { serverId: "proxy", model: "gpt-x" } });
   assert.deepEqual(settings.servers, [server()]);
   assert.deepEqual(settings.selected, { serverId: "proxy", model: "gpt-x" });
+});
+
+// 설정을 한 번 저장한 뒤에 개인 설정 파일(config.local.json)에 키를 적으면, 저장된 값이 우선이라 그 키가 쓰이지 않았다.
+test("저장된 서버의 키가 비어 있으면 개인 설정 파일의 같은 서버 키를 쓴다", () => {
+  const defaults = defaultsFrom({ servers: [server({ id: "local", baseUrl: "http://10.0.0.1:8000/v1", apiKey: "" }), server({ apiKey: "file-key" })] });
+  const stored = { servers: [server({ apiKey: "", models: ["gpt-x"] })], selected: { serverId: "proxy", model: "gpt-x" } };
+  const settings = normalizeSettings(stored, defaults);
+  assert.equal(settings.servers[0].apiKey, "file-key");
+  assert.deepEqual(settings.servers[0].models, ["gpt-x"]); // 키만 채운다
+});
+
+test("저장된 키가 있으면 그 키를 쓰고, 주소를 바꾼 서버에는 파일의 키를 보내지 않는다", () => {
+  const defaults = defaultsFrom({ servers: [server({ apiKey: "file-key" })] });
+  assert.equal(normalizeSettings({ servers: [server({ apiKey: "typed-key" })] }, defaults).servers[0].apiKey, "typed-key");
+  assert.equal(normalizeSettings({ servers: [server({ apiKey: "", baseUrl: "http://example.com/v1" })] }, defaults).servers[0].apiKey, "");
+  // 주소를 적는 모양만 다른 것은 같은 주소다.
+  assert.equal(normalizeSettings({ servers: [server({ apiKey: "", baseUrl: "http://127.0.0.1:8317" })] }, defaults).servers[0].apiKey, "file-key");
 });
 
 test("주소가 없는 서버는 버리고, 빠진 항목은 채운다", () => {
@@ -385,4 +404,17 @@ test("추론은 속도와 무관하게 안내하고, 추론이 없으면 3초부
     await context.test(expected, () => assert.equal(probeAdvice({ ms, reasoning }), expected));
   }
   await context.test("기준 시간 변경", () => assert.equal(probeAdvice({ ms: 1200, reasoning: false }, { slowMs: 1000 }), "slow"));
+});
+
+test("노트를 둘 하위 폴더 이름: 기본값은 화면 언어를 따른다", () => {
+  assert.equal(defaultNotesFolder("ko-KR"), "읽은 글");
+  assert.equal(defaultNotesFolder("en-US"), "Reading");
+  assert.equal(defaultNotesFolder(undefined), "Reading");
+});
+test("하위 폴더 이름은 한 단계 이름으로 정리하고, 비면 기본값", () => {
+  assert.equal(cleanFolderName("  읽은/글:모음. ", "x"), "읽은글모음");
+  assert.equal(cleanFolderName("../..", "x"), "x");
+  assert.equal(cleanFolderName(42, "x"), "x");
+  assert.equal(normalizeSettings({ notesFolder: "Clips" }).notesFolder, "Clips");
+  assert.equal(normalizeSettings({}).notesFolder, DEFAULT_SETTINGS.notesFolder);
 });

@@ -1,4 +1,4 @@
-// 읽기 패널: 지금 보는 글의 요약·분석을 페이지 오른쪽에 띄운다. 맨 위 프레임에서만 동작한다.
+// 읽기 패널: 지금 보는 글의 요약·분석·배울 점을 페이지 오른쪽에 띄운다. 맨 위 프레임에서만 동작한다.
 // 열라는 메시지(dualtr:read)를 받기 전에는 아무것도 하지 않는다.
 // 패널은 Shadow DOM 안에 그려서 페이지의 스타일과 서로 섞이지 않는다.
 (() => {
@@ -6,7 +6,9 @@
   globalThis.__dualtrPanelLoaded = true;
 
   const { t } = globalThis.__dualtrI18n;
-  const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis") };
+  const { shareText } = globalThis.__dualtrNotes;
+  const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis"), insight: t("tabInsight") };
+  const perMode = (make) => Object.fromEntries(Object.keys(MODES).map((key) => [key, make()]));
 
   let config = null;
   let host = null; // 페이지에 붙인 요소 (그 안의 shadow root 에 패널이 있다)
@@ -15,10 +17,12 @@
   let article = null; // 이 페이지에서 읽은 본문 { title, url, text, chars, totalChars, truncated }
   let reading = null; // 본문을 읽는 중이면 그 Promise
   // 모드마다 대화 하나: [{ role: "assistant" | "user", content, state: "streaming" | "done" | "error", error }]
-  let threads = { summary: [], analysis: [] };
-  const ports = { summary: null, analysis: null }; // 답을 받고 있는 연결
+  let threads = perMode(() => []);
+  const ports = perMode(() => null); // 답을 받고 있는 연결
   let drawQueued = false;
   let pinned = false; // 방금 한 질문을 패널 위쪽에 붙들어 두는 중
+  // 이 글을 Obsidian 에 남기는 일의 상태: { state: "idle" | "saving" | "saved" | "exists" | "error", … }
+  let note = { state: "idle" };
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type !== "dualtr:read") return;
@@ -55,7 +59,8 @@
   function forget() {
     for (const key of Object.keys(ports)) stop(key);
     article = reading = null;
-    threads = { summary: [], analysis: [] };
+    threads = perMode(() => []);
+    note = { state: "idle" };
   }
 
   // ---------- 화면 만들기 ----------
@@ -280,6 +285,7 @@
     }
     stop(mode);
     threads[mode] = [];
+    if (mode === "insight") note = { state: "idle" }; // 새 답은 아직 남기지 않았다
     if (article) generate(mode, { fresh: true });
   }
 
@@ -314,20 +320,128 @@
   async function copyAnswer() {
     const answer = threads[mode].findLast((entry) => entry.role === "assistant" && entry.content)?.content;
     if (!answer) return;
+    await copyText(answer);
+    ui.copy.textContent = t("copied");
+    setTimeout(() => ui && (ui.copy.textContent = t("copy")), 1500);
+  }
+
+  async function copyText(text) {
     try {
-      await navigator.clipboard.writeText(answer);
+      await navigator.clipboard.writeText(text);
     } catch {
       // http 페이지 등 clipboard API 를 쓸 수 없는 곳
       const box = el("textarea", { "aria-hidden": "true" });
-      box.value = answer;
+      box.value = text;
       box.style.cssText = "position: fixed; opacity: 0; pointer-events: none;";
       ui.panel.append(box);
       box.select();
       document.execCommand("copy");
       box.remove();
     }
-    ui.copy.textContent = t("copied");
-    setTimeout(() => ui && (ui.copy.textContent = t("copy")), 1500);
+  }
+
+  // ---------- 남기기 · 공유용 복사 (배울 점 탭) ----------
+
+  // 단추 줄은 배울 점의 첫 답이 다 온 뒤에만 붙는다. 남기는 것도 그 첫 답이다 (이어 묻고 답한 것은 남기지 않는다).
+  function insightAnswer() {
+    const first = threads.insight[0];
+    return first?.role === "assistant" && first.state === "done" && first.content ? first.content : null;
+  }
+
+  function saveBar() {
+    const save = el("button", { type: "button", class: "save primary", text: t("noteSave") });
+    save.disabled = note.state === "saving"; // 두 번 눌러도 요청은 하나
+    save.addEventListener("click", () => saveNote(false));
+    const share = el("button", { type: "button", class: "share", text: t("shareCopy") });
+    share.addEventListener("click", () => copyShare(share));
+    const bar = el(
+      "div",
+      { class: "savebar" },
+      el("div", { class: "saveactions" }, save, share),
+      el("p", { class: "savestate", role: "status", text: noteStatus() }),
+    );
+    const action = noteAction();
+    if (action) {
+      const button = el("button", { type: "button", class: "saveaction", text: action.label });
+      button.addEventListener("click", action.run);
+      bar.append(button);
+    }
+    return bar;
+  }
+
+  function noteStatus() {
+    if (note.state === "saving") return t("noteSaving");
+    if (note.state === "exists") return t("noteExists", { file: note.file });
+    if (note.state === "saved") {
+      let second = "";
+      if (note.keywords.length > 0) second = t("noteKeywords", { keywords: note.keywords.join(", ") });
+      else if (note.keywordsFailed) second = t("noteNoKeywords");
+      return [t("noteSaved", { file: note.file }), second].filter(Boolean).join("\n");
+    }
+    if (note.state !== "error") return "";
+    if (note.code === "NO_FOLDER") return t("noteNoFolder");
+    if (note.code === "NEEDS_PERMISSION") return t("noteNeedsPermission");
+    if (note.code === "FOLDER_MISSING") return t("noteFolderMissing");
+    if (note.code === "RELOADED") return t("noteFailed", { reason: t("errReloaded") });
+    return t("noteFailed", { reason: note.message || t("errPortClosed") });
+  }
+
+  // 상태 아래의 단추: 무엇을 하면 되는지.
+  function noteAction() {
+    // 사용자가 Obsidian 에서 그 노트를 고쳐 썼을 수 있다: 덮어쓰기는 눌러야만 한다.
+    if (note.state === "exists") return { label: t("noteOverwrite"), run: () => saveNote(true) };
+    if (note.state !== "error") return null;
+    if (note.code === "RELOADED") return null; // 다시 눌러도 소용없다: 페이지를 새로고침해야 한다
+    // 폴더를 고르거나 권한을 허용하는 일은 설정 화면에서만 할 수 있다.
+    if (["NO_FOLDER", "NEEDS_PERMISSION", "FOLDER_MISSING"].includes(note.code)) return { label: t("openSettings"), run: openSettings };
+    return { label: t("retry"), run: () => saveNote(note.overwrite) };
+  }
+
+  // 백그라운드에 말을 건다. 답을 못 받으면 null, 확장이 새로고침되어 이 탭의 패널이 옛것이 되었으면 { reloaded: true }.
+  // 확장이 새로고침된 뒤의 sendMessage 는 거부(reject)가 아니라 그 자리에서 던진다: .catch 로는 받지 못한다.
+  async function ask(message) {
+    try {
+      return (await chrome.runtime.sendMessage(message)) ?? null;
+    } catch {
+      return chrome.runtime?.id ? null : { reloaded: true };
+    }
+  }
+
+  async function openSettings() {
+    if (!(await ask({ type: "dualtr:openOptions" }))?.reloaded) return;
+    note = { state: "error", code: "RELOADED" };
+    drawSaveBar();
+  }
+
+  function drawSaveBar() {
+    if (mode === "insight") ui?.thread.querySelector(".savebar")?.replaceWith(saveBar());
+  }
+
+  async function saveNote(overwrite) {
+    const insight = insightAnswer();
+    if (note.state === "saving" || !insight || !article) return;
+    const mine = (note = { state: "saving" });
+    drawSaveBar();
+    // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
+    const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
+    const { title, text, truncated, chars, totalChars, pageUrl } = article;
+    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars }, insight, overwrite });
+    clearInterval(heartbeat);
+    if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
+    if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed };
+    else if (result?.code === "EXISTS") note = { state: "exists", file: result.file };
+    else if (result?.reloaded) note = { state: "error", code: "RELOADED" };
+    else note = { state: "error", code: result?.code, message: result?.message, overwrite };
+    drawSaveBar();
+  }
+
+  // 팀즈·카톡에 붙여 넣을 세 줄: 제목, 한 줄, 주소.
+  async function copyShare(button) {
+    const insight = insightAnswer();
+    if (!insight || !article) return;
+    await copyText(shareText({ title: article.title, url: article.pageUrl, insight }));
+    button.textContent = t("copied");
+    setTimeout(() => button.isConnected && (button.textContent = t("shareCopy")), 1500);
   }
 
   // ---------- 그리기 ----------
@@ -382,7 +496,10 @@
       ui.meta.textContent = article.truncated
         ? t("metaTruncated", { chars: article.chars.toLocaleString(), total: article.totalChars.toLocaleString() })
         : t("metaChars", { chars: article.chars.toLocaleString() });
-      for (const entry of threads[mode]) ui.thread.append(entryNode(entry));
+      threads[mode].forEach((entry, index) => {
+        ui.thread.append(entryNode(entry));
+        if (index === 0 && mode === "insight" && insightAnswer()) ui.thread.append(saveBar()); // 이어 물은 뒤에도 첫 답 아래에 있다
+      });
     }
     ui.scroll.scrollTop = readingAt;
     updateControls();
@@ -392,7 +509,7 @@
   function drawLast() {
     const entry = threads[mode].at(-1);
     const node = ui.thread.lastElementChild;
-    if (!entry || !node || entry.role !== "assistant") return draw();
+    if (!entry || !node || entry.role !== "assistant" || !node.classList.contains("answer")) return draw(); // 마지막이 단추 줄이면 통째로 다시 그린다
     // 읽는 자리는 건드리지 않는다: 첫 답은 맨 위부터 읽으면 되고, 따라 내려가면 읽던 줄을 놓친다.
     // 이어 물은 뒤에만, 손으로 스크롤하기 전까지 그 질문이 위쪽에 오게 맞춘다.
     node.replaceWith(entryNode(entry));

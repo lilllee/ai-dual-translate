@@ -352,6 +352,35 @@ header {
   line-height: 1.6;
 }
 
+/* ----- 배울 점의 첫 답 아래: 남기기 · 공유용 복사 ----- */
+.savebar {
+  margin: 16px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.saveactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.savebar button {
+  padding: 5px 12px;
+}
+.savestate {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: pre-line; /* 파일 이름과 키워드를 두 줄로 */
+  overflow-wrap: anywhere; /* 긴 파일 이름 */
+}
+.savestate:empty {
+  display: none;
+}
+.saveaction {
+  margin-top: 8px;
+}
+
 /* ----- 바닥: 이어 묻기, 도구 ----- */
 footer {
   padding: 12px 18px 14px;

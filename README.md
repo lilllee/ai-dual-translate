@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-A Chrome / Edge extension. It puts the translation on a new line under the original text, and summarizes the page you are reading.
+A Chrome / Edge extension. It puts the translation on a new line under the original text, summarizes the page you are reading, and saves what you took from it to Obsidian.
 The model is yours: Ollama, LM Studio, vLLM, or any OpenAI-compatible API. You need one of those — the extension does not come with a model.
 
 > This is a personal project. I build it for my own use and fix what bothers me while using it.
@@ -41,14 +41,49 @@ Translations are remembered until you close the browser, so reloading a page or 
 Instead of copying the URL into a chatbot:
 
 - `Alt+S` → summary
-- icon → **Summarize this page** / **Analyze this page**
-- right-click the page → the same two
+- icon → **Summarize this page** / **Analyze this page** / **What to take from this page**
+- right-click the page → the same three
 
 A panel opens on the right. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). The answer appears as it is written.
 You can ask follow-up questions in the panel. `Esc` closes it.
 The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
 
-If a shortcut does nothing, set it at `chrome://extensions/shortcuts`.
+**Takeaways** pulls out what you would want to remember later: one line, what to take away, things to try. The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
+**Copy to share**, under the answer, puts three lines on the clipboard — title, the one line, address — to paste into a chat.
+
+If a shortcut does nothing, set it at `chrome://extensions/shortcuts`. Takeaways has no default shortcut.
+
+## Save to Obsidian
+
+So that an article you read leaves something on your side. **Save to Obsidian**, under the takeaways, writes one note into your vault.
+
+```
+---
+url: "https://example.com/post"
+saved: 2026-12-04
+tags:
+  - LLM
+  - AI-safety
+---
+## In one line
+…
+## What to take away
+…
+## Original
+(the article text, not translated)
+```
+
+Once, at the start:
+
+1. Settings → **Save to Obsidian** → **Choose folder**, and pick your vault folder. That grant lasts only while the settings tab stays open.
+2. After restarting the browser, press **Allow access** in settings and choose "Allow on every visit". It does not ask again after that.
+
+- It writes only inside one subfolder of the folder you chose (`Reading` by default; change it in settings). Other notes are neither read nor changed.
+- Keywords are asked from the model when you save and written to the note's `tags` property. The model is told to reuse the tags already in that folder first, so notes end up linked. They work in the tag pane and search right away; in the graph view, turn on **Tags** in the filters to see them as nodes.
+- Tags cannot contain spaces, so `AI safety` is written `AI-safety` (`C++` becomes `Cpp`, `C#` becomes `Csharp`).
+- Saving the same article again asks before overwriting (so what you added in Obsidian is not lost).
+- Text that goes into a note is cleaned: images, embeds, HTML and links that are not `http(s)` are made to show as plain text (a `\` is put in front), and code blocks lose their language tag. Opening a note should not load or run anything.
+- `#tags` and `- [ ]` inside the article are kept as plain text too, so someone else's tags and to-dos do not end up in your lists.
 
 ## Model server
 
@@ -107,6 +142,8 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - Page text goes to the server you configured, and nowhere else. There is no telemetry and no server of ours.
 - Server addresses and API keys are stored in this browser only (`chrome.storage.local`).
 - Translations and the first summary / analysis of an article are kept in the browser's memory (`chrome.storage.session`) so the same text is not sent twice. They are not written to disk and are gone when the browser closes.
+- One thing is written to disk: when you have chosen a folder and press **Save to Obsidian**, a note (address, keywords, takeaways, original text) is written into that folder's subfolder. Nothing is written unless you press it.
+- To pick keywords when saving, the article title, the takeaways and the keyword names already in that folder are sent to the server you configured.
 - The page title is sent along with the paragraphs, as context for the translation.
 - It asks for access to all sites because it has to read and write on whatever page you translate or summarize. Nothing about a page is read or sent until you turn it on there.
 
@@ -117,6 +154,11 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - The article finder is rule-based. On list pages and portals it can pick the wrong block.
 - Very long articles are cut at 120,000 characters (`reader.maxChars` in `lib/config.js`).
 - The panel covers 420px of the page.
+- Folder access that survives a browser restart needs Chrome / Edge 122. Below that, saving works only while the settings tab is open.
+- Code blocks in a note have no language tag (no syntax highlighting). A code block that was inside a list is moved out of it.
+- In Obsidian's editing view a note shows backslashes such as `\<`, `\$`, `\#`. They do not show in reading view.
+- Dataview's `key:: value` notation is not blocked. If an article has such a line, it is read as a field of that note.
+- With Obsidian running, writing a brand-new note sometimes fails; it waits briefly and writes again. If it still fails it says so and leaves no empty file behind.
 - When translating into a Latin-script language (English, Spanish, …), the browser's language detection decides whether a paragraph is already in that language. Short lines it is not sure about are still sent; they are dropped when the model returns them unchanged.
 
 ## Layout
@@ -129,12 +171,14 @@ content/rules.js     what to translate
 content/rich.js      keeps links and emphasis
 content/article.js   extracts the article (summary · analysis)
 content/panel.js     the reading panel
+content/notes.js     builds the note text (file name, cleaning, keywords)
 content/i18n.js      interface text (en, ko)
 lib/ai-client.js     chat/completions
 lib/prompts.js       prompts
 lib/cache.js         remembers translations and answers until the browser closes
 lib/render.js        answer (Markdown) → HTML
 lib/settings.js      servers, model, language
+lib/vault.js         reads and writes notes in the chosen folder
 popup/  options/     screens
 vendor/words/        @pierre/words core (Markdown renderer, WASM)
 _locales/            name and description for the browser
@@ -147,6 +191,7 @@ No build step, no npm dependencies.
 ```
 npm test               # unit. needs only node 22+
 npm run test:e2e:setup # real browser, fake model: first run, settings page, languages
+npm run test:e2e:notes # real browser, fake model: takeaways, saving to Obsidian (writes to a virtual folder)
 npm run test:e2e       # real browser + real model. needs config.local.json
 npm run test:e2e:long  # a model that answers late (about a minute)
 ```

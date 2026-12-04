@@ -95,6 +95,24 @@ code {
   border-color: var(--bad);
 }
 
+/* Obsidian 에 남기기: 서버 카드와 같은 상자, 같은 이름표 너비 */
+.vault {
+  margin-bottom: 24px;
+}
+.vault .name {
+  flex: none;
+  width: 130px;
+  color: var(--muted);
+}
+.vault .value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vault p {
+  margin: 0;
+  line-height: 1.6;
+}
+
 .row,
 .actions {
   display: flex;
