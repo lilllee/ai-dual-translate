@@ -295,7 +295,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // 글 하나를 사용자가 고른 폴더에 노트로 남긴다: 폴더 훑기 → 키워드 묻기 → 쓰기 (lib/vault.js).
 // 쓰는 곳이 여기(service worker)인 까닭: 폴더 권한은 확장의 것이라, 웹 페이지 안의 패널은 쓸 수 없다.
-async function saveNote({ url, article, insight, overwrite }) {
+async function saveNote({ url, article, insight, memo, overwrite }) {
   try {
     const root = await getVaultHandle();
     if (!root) return { ok: false, code: "NO_FOLDER" };
@@ -314,6 +314,7 @@ async function saveNote({ url, article, insight, overwrite }) {
       url,
       article,
       insight,
+      memo: typeof memo === "string" ? memo : "",
       languageName: targetLanguageOf(settings).name,
       overwrite: !!overwrite,
       askKeywords,

@@ -48,8 +48,8 @@ A panel opens on the right. Only the article text is sent (no menus, sidebars or
 You can ask follow-up questions in the panel. `Esc` closes it.
 The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
 
-**Insights** pulls out what you would want to remember later: one line, insights, things to try. The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
-**Copy to share**, under the answer, puts three lines on the clipboard — title, the one line, address — to paste into a chat.
+**Insights** pulls out what you would want to remember later: one line and a few insights. The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
+**Copy to share**, under the answer, puts three lines on the clipboard — title, the one line, address — to paste into a chat. If you wrote a note of your own, it goes on the line after the title.
 
 If a shortcut does nothing, set it at `chrome://extensions/shortcuts`. Insights has no default shortcut.
 
@@ -65,10 +65,14 @@ tags:
   - LLM
   - AI-safety
 ---
+## My note
+(only if you wrote one)
 ## In one line
 …
 ## Insights
 …
+## Related
+- [[2026-11-20 Something you read before]] (LLM)
 ## Original
 (the article text, not translated)
 ```
@@ -81,6 +85,8 @@ Once, at the start:
 - It writes only inside one subfolder of the folder you chose (`Reading` by default; change it in settings). Other notes are neither read nor changed.
 - Keywords are asked from the model when you save and written to the note's `tags` property. The model is told to reuse the tags already in that folder first, so notes end up linked. They work in the tag pane and search right away; in the graph view, turn on **Tags** in the filters to see them as nodes.
 - Tags cannot contain spaces, so `AI safety` is written `AI-safety` (`C++` becomes `Cpp`, `C#` becomes `Csharp`).
+- **Related notes**: up to three notes in that folder that share tags with this one are written under `## Related` as `[[links]]`, so articles connect directly in Obsidian's graph and backlinks. The panel lists them after saving, and a title opens that article's original page in a new tab. They are picked by most shared tags, then rarer tags, then newer notes, without another model call.
+- **A line of your own**: type in the box above the buttons and it goes to the top of the note (`## My note`). It is optional. It is cleaned like the rest (see below), so links and tags typed there stay plain text.
 - Saving the same article again asks before overwriting (so what you added in Obsidian is not lost).
 - Text that goes into a note is cleaned: images, embeds, HTML and links that are not `http(s)` are made to show as plain text (a `\` is put in front), and code blocks lose their language tag. Opening a note should not load or run anything.
 - `#tags` and `- [ ]` inside the article are kept as plain text too, so someone else's tags and to-dos do not end up in your lists.

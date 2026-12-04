@@ -2,6 +2,14 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.5.0 — 2026-12-04
+
+Notes that link to what you read before, and a line of your own.
+
+- **Related notes**: when you save, earlier notes in the folder that share tags with this one are linked from the new note (`## Related`, up to three `[[links]]`), so articles connect to each other in Obsidian's graph and backlinks, not only through tags. The panel lists them after saving; a title opens that article's original page. No extra model call: they are picked from the tags already read from the folder — most shared tags first, then rarer tags, then newer notes.
+- **A line of your own**: a box above **Save to Obsidian**. What you type goes to the top of the note (`## My note`) and into **Copy to share**. It is cleaned like the rest of the note, so links and tags typed there are written as plain text.
+- The **To try** section of an insights answer is gone. It was filled in for every article whether or not the text offered anything to try. Something to try now appears as one of the insight bullets, and only when the text itself names it. Notes saved earlier keep the section.
+
 ## 0.4.1 — 2026-12-04
 
 - The **Takeaways** tab is now called **Insights** (Korean: 인사이트), in the panel, the popup, the right-click menu and the shortcut list.

@@ -29,7 +29,7 @@ let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
 const INSIGHT = [
   '## 한 줄\n\n가짜 인사이트의 **요점**이다.\n\n## 인사이트\n\n- 기법: 첫째 <img src=x onerror="window.__xss=1"> ![추적](https://example.com/p.png)\n',
   "- 조심할 것: [[가짜 링크]] 와 [나쁜 링크](javascript:window.__xss=1)\n\n```mermaid\ngraph TD; A[<%* tp.x %>]\n",
-  "```\n\n## 해 볼 것\n\n- `= this.file.name` 을 돌려 본다\n",
+  "```\n\n- 해 볼 것: `= this.file.name` 을 돌려 본다\n",
 ];
 
 const server = createServer((req, res) => {
@@ -103,6 +103,8 @@ try {
       headings: () => q("[...root.querySelectorAll('.answer h3')].map((h) => h.textContent)"),
       click: (selector) => q(`(root.querySelector(${JSON.stringify(selector)}).click(), true)`),
       text: (selector) => q(`root.querySelector(${JSON.stringify(selector)})?.innerText ?? null`),
+      // 메모 칸에 글을 넣는다 (사람이 친 것처럼 input 이벤트까지).
+      memo: (text) => q(`((box) => { box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })(root.querySelector(".memo"))`),
       done: () =>
         waitFor(
           "답 완성",
@@ -140,7 +142,7 @@ try {
   await popup.close();
 
   const ra = await openInsight(a, urlA);
-  check("인사이트 탭이 열리고 답이 그려진다", (await ra.selected()) === "insight" && JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄", "인사이트", "해 볼 것"]), `${await ra.selected()} ${JSON.stringify(await ra.headings())}`);
+  check("인사이트 탭이 열리고 답이 그려진다", (await ra.selected()) === "insight" && JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄", "인사이트"]), `${await ra.selected()} ${JSON.stringify(await ra.headings())}`);
   const sent = readRequests.at(-1)?.first ?? "";
   check("인사이트 요청에 그 과제가 들어 있다", sent.includes("## 인사이트") && sent.includes("<article>"), sent.slice(-300));
 
@@ -224,6 +226,8 @@ try {
   await step("[5] 둘째 글: 쌓인 키워드를 다시 쓴다", b);
   nextKeywords = "llm, RAG";
   const before = keywordRequests.length;
+  check("단추 줄 위에 메모 칸이 있다", (await rb.q("root.querySelector('.savebar .memo')?.placeholder")) === "내 생각 한 줄 (노트에 함께 남습니다)", String(await rb.q("root.querySelector('.savebar .memo')?.placeholder")));
+  await rb.memo("나중에 써먹자 ![x](https://example.com/p.png)");
   await rb.click(".save");
   await rb.click(".save"); // 두 번 눌러도
   await waitState(rb, "남겼습니다");
@@ -235,6 +239,13 @@ try {
   const fileB = filesAfterB.find((name) => name !== fileA);
   const noteB = fileB ? await vault.read(FOLDER, fileB) : "";
   check("이미 있는 키워드는 그 표기로 적힌다", filesAfterB.length === 2 && noteB.includes("\ntags:\n  - LLM\n  - RAG\n---\n"), `${JSON.stringify(filesAfterB)} ${noteB.slice(0, 120)}`);
+  check("메모는 노트 맨 앞에 다듬어져 들어간다", noteB.includes("---\n## 내 메모\n\n나중에 써먹자 \\![x]") && noteB.includes("\n\n## 한 줄\n") && !noteB.includes(" ![x]("), noteB.slice(0, 220));
+  check("남긴 뒤에도 메모 칸의 글은 그대로다", (await rb.q("root.querySelector('.memo').value")) === "나중에 써먹자 ![x](https://example.com/p.png)");
+  const stemA = fileA.replace(/\.md$/, "");
+  check("노트에 전에 읽은 관련 글이 링크로 적힌다", noteB.includes(`\n\n## 관련 글\n\n- [[${stemA}]] (LLM)\n\n## 원문\n`), noteB.slice(noteB.indexOf("## 관련 글") - 20, noteB.indexOf("## 관련 글") + 120));
+  const shown = await rb.q("(() => { const box = root.querySelector('.savebar .related'); return box ? { text: box.innerText, links: [...box.querySelectorAll('a')].map((a) => [a.textContent, a.href, a.target, a.rel]) } : null; })()");
+  check("패널에 관련 글이 보이고, 누르면 그 글의 원문이 새 탭에 열린다", !!shown && shown.text.startsWith("전에 읽은 관련 글") && shown.text.includes(today) && shown.text.includes("LLM") && JSON.stringify(shown.links) === JSON.stringify([["How service workers stay alive", urlA, "_blank", "noopener noreferrer"]]), JSON.stringify(shown));
+  check("첫 글을 남겼을 때는 관련 글이 없었다", !noteA.includes("## 관련 글") && (await ra.q("!!root.querySelector('.related')")) === false);
 
   // ===== [6] 같은 글을 다시 남기기 =====
   await step("[6] 같은 글을 다시 남기기", a);
@@ -259,6 +270,11 @@ try {
   // 윈도우의 클립보드는 줄바꿈을 CRLF 로 돌려준다.
   const clip = (await a.eval("navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)")).replaceAll("\r\n", "\n");
   check("제목, 한 줄, 주소 세 줄을 넣는다", clip === `How service workers stay alive\n가짜 인사이트의 요점이다.\n${urlA}`, JSON.stringify(clip));
+  await ra.memo("팀에 돌려 볼 글\n둘째 줄");
+  await ra.click(".share");
+  await sleep(300);
+  const clipMemo = (await a.eval("navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)")).replaceAll("\r\n", "\n");
+  check("메모가 있으면 제목 다음 줄에 넣는다", clipMemo === `How service workers stay alive\n팀에 돌려 볼 글 둘째 줄\n가짜 인사이트의 요점이다.\n${urlA}`, JSON.stringify(clipMemo));
   check("그러는 동안 페이지에서 스크립트가 실행되지 않았다", (await a.eval("typeof window.__xss")) === "undefined" && (await b.eval("typeof window.__xss")) === "undefined");
 
   // ===== [8] 설정 화면의 폴더 절 =====

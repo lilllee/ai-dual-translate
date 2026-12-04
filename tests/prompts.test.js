@@ -37,9 +37,12 @@ test("제목 안의 치환 표시와 따옴표는 글자 그대로 들어간다"
   assert.ok(system.content.includes(title));
 });
 
-test("인사이트: 정해 준 소제목 세 개로 시킨다 (한국어)", () => {
+test("인사이트: 정해 준 소제목 두 개로 시킨다 (한국어)", () => {
   const [, user] = buildReadMessages({ mode: "insight", article: { title: "T", text: "본문", truncated: false } }, "Korean");
-  for (const heading of ["## 한 줄", "## 인사이트", "## 해 볼 것"]) assert.ok(user.content.includes(heading), heading);
+  for (const heading of ["## 한 줄", "## 인사이트"]) assert.ok(user.content.includes(heading), heading);
+  // "해 볼 것" 절은 두지 않는다: 빼도 된다고 해도 모델은 절이 있으면 글마다 채운다.
+  assert.equal((user.content.match(/^## /gm) ?? []).length, 2, user.content);
+  assert.ok(!user.content.includes("해 볼 것"));
   assert.ok(!user.content.includes("{{"));
   assert.ok(user.content.startsWith("<article>\nTitle: T\n\n본문\n</article>"));
 });

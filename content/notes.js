@@ -14,6 +14,7 @@
   const KEYWORD_MAX_CHARS = 40;
   const KEYWORD_MAX_WORDS = 5; // 이보다 길면 키워드가 아니라 문장이다
   const KEYWORDS_MAX = 7;
+  const RELATED_MAX = 3; // 노트에 잇는 관련 글 수: 많으면 읽지 않는다
 
   const pad = (n) => String(n).padStart(2, "0");
   const lower = (text) => text.toLowerCase();
@@ -60,8 +61,8 @@
 
   // 노트 안의 고정 문구. 화면 문구(i18n.js)가 아니라 노트의 내용이라, 번역할 언어를 따른다: 한국어면 한국어, 그 밖에는 영어.
   const NOTE_LABELS = {
-    English: { keywords: "Keywords", original: "Original", truncated: "Only the first {chars} characters are kept (of {total})." },
-    Korean: { keywords: "키워드", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자)." },
+    English: { keywords: "Keywords", memo: "My note", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total})." },
+    Korean: { keywords: "키워드", memo: "내 메모", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자)." },
   };
   const noteLabels = (languageName) => NOTE_LABELS[languageName] ?? NOTE_LABELS.English;
   const KEYWORD_WORD = `keywords?|${NOTE_LABELS.Korean.keywords}`;
@@ -254,13 +255,23 @@
 
   // 노트 전체. 키워드는 머리말의 tags 에 쓴다 (Obsidian 의 태그 창·검색·그래프가 바로 읽는다).
   // 정리와 원문은 따로 다듬는다: 각자 끝에서 코드 블록이 닫히므로 서로 새지 않는다.
-  function buildNote({ url, saved, keywords = [], insight, text, truncated, chars, totalChars, languageName }) {
+  //   memo: 사용자가 적은 메모. 맨 앞에 둔다 (나중에 다시 열었을 때 내 생각이 먼저 보이게).
+  //         메모도 다듬는다: 패널은 웹 페이지 안에 있어서, 메모 칸의 글도 그 페이지가 바꿔 놓을 수 있다.
+  //   related: 전에 읽은 관련 글 [{ file, shared }] (relatedNotes 가 고른 것). 정리와 원문 사이에 링크로 적는다.
+  //            이 링크는 우리가 폴더의 파일 이름으로 만든 것이라 다듬지 않는다 (다듬으면 링크가 글자가 된다).
+  function buildNote({ url, saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [] }) {
     const labels = noteLabels(languageName);
     const tags = uniqueTags(keywords);
     const count = (n) => Number(n ?? 0).toLocaleString("en-US");
     const lines = ["---", `url: ${JSON.stringify(String(url ?? ""))}`, `saved: ${saved}`];
     if (tags.length > 0) lines.push("tags:", ...tags.map((tag) => `  - ${yamlTag(tag)}`));
-    lines.push("---", sanitizeNoteBody(insight).trim(), "", `## ${labels.original}`, "");
+    lines.push("---");
+    const mine = sanitizeNoteBody(memo).trim();
+    if (mine) lines.push(`## ${labels.memo}`, "", mine, "");
+    lines.push(sanitizeNoteBody(insight).trim(), "");
+    const links = related.filter((note) => linkable(note.file)).map((note) => `- [[${stemOf(note.file)}]] (${uniqueTags(note.shared ?? []).join(", ")})`);
+    if (links.length > 0) lines.push(`## ${labels.related}`, "", ...links, "");
+    lines.push(`## ${labels.original}`, "");
     if (truncated) lines.push(labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)), "");
     lines.push(sanitizeNoteBody(text), "");
     return breakTemplater(lines.join("\n"));
@@ -323,6 +334,42 @@
     const text = String(url ?? "");
     const at = text.indexOf("#");
     return at < 0 || /^#[/!]/.test(text.slice(at)) ? text : text.slice(0, at);
+  }
+
+  // ---------- 전에 읽은 관련 글 ----------
+
+  const stemOf = (name) => String(name ?? "").replace(/\.md$/i, "");
+  // 이 글자가 든 이름은 [[링크]] 로 쓸 수 없다 (우리가 지은 이름에는 없지만 사용자가 바꾼 이름에는 있을 수 있다)
+  const linkable = (name) => stemOf(name) !== "" && !/[[\]|#^\n]|<%/.test(stemOf(name));
+
+  // 전에 남긴 노트 가운데 이 글과 태그가 겹치는 것: [{ file, title, date, url, shared }].
+  //   notes: 폴더의 노트들 [{ name, url, keywords }], keywords: 이 글의 태그, url: 이 글의 주소 (다시 남길 때 자기 자신을 빼려고)
+  // 겹치는 태그가 많은 순. 같으면 드문 태그가 겹친 글이 먼저다 (어디에나 붙는 태그보다 몇 글에만 붙은 태그가 더 많이 알려 준다).
+  // 그것도 같으면 최근 글 (이름 앞의 날짜).
+  function relatedNotes(notes, keywords, { url = "", max = RELATED_MAX } = {}) {
+    const mine = uniqueTags(keywords);
+    const self = url ? noteKey(url) : null;
+    const others = notes.filter((note) => !(self && noteKey(note.url) === self));
+    const spread = new Map(); // 태그 → 그 태그가 붙은 노트 수
+    for (const note of others) for (const tag of new Set(note.keywords.map(lower))) spread.set(tag, (spread.get(tag) ?? 0) + 1);
+
+    const found = [];
+    for (const note of others) {
+      if (!linkable(note.name)) continue;
+      const has = new Set(note.keywords.map(lower));
+      const shared = mine.filter((tag) => has.has(lower(tag)));
+      if (shared.length === 0) continue;
+      const dated = /^(\d{4}-\d{2}-\d{2}) (.+)$/.exec(stemOf(note.name));
+      found.push({
+        rare: shared.reduce((sum, tag) => sum + 1 / spread.get(lower(tag)), 0),
+        note: { file: note.name, title: dated ? dated[2] : stemOf(note.name), date: dated ? dated[1] : "", url: note.url, shared },
+      });
+    }
+    const newerFirst = (a, b) => (a.note.file < b.note.file ? 1 : a.note.file > b.note.file ? -1 : 0);
+    return found
+      .sort((a, b) => b.note.shared.length - a.note.shared.length || b.rare - a.rare || newerFirst(a, b))
+      .slice(0, max)
+      .map((entry) => entry.note);
   }
 
   // ---------- 키워드 ----------
@@ -410,9 +457,9 @@
     return oneSpace(paragraph.join(" ").replace(/^[-*]\s+/, "").split("**").join(""));
   }
 
-  // 팀즈·카톡에 붙여 넣을 글: 제목, 한 줄, 주소.
-  function shareText({ title, url, insight }) {
-    return [oneSpace(String(title ?? "")), oneLineOf(insight), url].filter(Boolean).join("\n");
+  // 팀즈·카톡에 붙여 넣을 글: 제목, (내 메모), 한 줄, 주소.
+  function shareText({ title, url, insight, memo = "" }) {
+    return [oneSpace(String(title ?? "")), oneSpace(String(memo ?? "")), oneLineOf(insight), url].filter(Boolean).join("\n");
   }
 
   globalThis.__dualtrNotes = {
@@ -430,5 +477,6 @@
     parseKeywords,
     oneLineOf,
     shareText,
+    relatedNotes,
   };
 })();

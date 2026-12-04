@@ -23,6 +23,8 @@
   let pinned = false; // 방금 한 질문을 패널 위쪽에 붙들어 두는 중
   // 이 글을 Obsidian 에 남기는 일의 상태: { state: "idle" | "saving" | "saved" | "exists" | "error", … }
   let note = { state: "idle" };
+  let memo = ""; // 이 글에 붙이는 내 메모 (남길 때 노트 맨 앞에 들어간다)
+  const MEMO_MAX = 1000;
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type !== "dualtr:read") return;
@@ -61,6 +63,7 @@
     article = reading = null;
     threads = perMode(() => []);
     note = { state: "idle" };
+    memo = "";
   }
 
   // ---------- 화면 만들기 ----------
@@ -354,12 +357,18 @@
     save.addEventListener("click", () => saveNote(false));
     const share = el("button", { type: "button", class: "share", text: t("shareCopy") });
     share.addEventListener("click", () => copyShare(share));
+    // 내 생각 한 줄: 모델이 뽑은 것만 있는 노트보다 다시 볼 까닭이 생긴다. 적지 않아도 된다.
+    const box = el("textarea", { class: "memo", rows: "2", maxlength: String(MEMO_MAX), placeholder: t("memoPlaceholder"), "aria-label": t("memoPlaceholder") });
+    box.value = memo;
+    box.addEventListener("input", () => (memo = box.value));
     const bar = el(
       "div",
       { class: "savebar" },
+      box,
       el("div", { class: "saveactions" }, save, share),
       el("p", { class: "savestate", role: "status", text: noteStatus() }),
     );
+    if (note.state === "saved" && note.related.length > 0) bar.append(relatedList());
     const action = noteAction();
     if (action) {
       const button = el("button", { type: "button", class: "saveaction", text: action.label });
@@ -367,6 +376,19 @@
       bar.append(button);
     }
     return bar;
+  }
+
+  // 방금 남긴 글과 태그가 겹치는, 전에 읽은 글. 누르면 그 글의 원문이 새 탭에 열린다 (잊고 있던 글을 다시 보게).
+  function relatedList() {
+    const items = note.related.map((entry) => {
+      // 주소는 노트의 머리말에서 읽은 것이다: http(s) 가 아니면 링크로 만들지 않는다.
+      const title = /^https?:\/\//i.test(entry.url)
+        ? el("a", { href: entry.url, target: "_blank", rel: "noopener noreferrer", text: entry.title })
+        : el("span", { text: entry.title });
+      const why = [entry.date, entry.shared.join(", ")].filter(Boolean).join("  ");
+      return el("li", {}, title, el("span", { class: "relatedwhy", text: why }));
+    });
+    return el("div", { class: "related" }, el("p", { class: "relatedhead", text: t("noteRelated") }), el("ul", {}, ...items));
   }
 
   function noteStatus() {
@@ -414,7 +436,23 @@
   }
 
   function drawSaveBar() {
-    if (mode === "insight") ui?.thread.querySelector(".savebar")?.replaceWith(saveBar());
+    if (mode !== "insight") return;
+    const typing = memoCursor();
+    ui?.thread.querySelector(".savebar")?.replaceWith(saveBar());
+    restoreMemoCursor(typing);
+  }
+
+  // 단추 줄은 통째로 다시 그린다: 메모를 쓰던 중이었으면 쓰던 자리로 돌아간다.
+  function memoCursor() {
+    const box = ui?.thread.querySelector(".memo");
+    return box && host.shadowRoot.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
+  }
+
+  function restoreMemoCursor(at) {
+    const box = at && ui?.thread.querySelector(".memo");
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(...at);
   }
 
   async function saveNote(overwrite) {
@@ -425,21 +463,21 @@
     // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
     const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
     const { title, text, truncated, chars, totalChars, pageUrl } = article;
-    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars }, insight, overwrite });
+    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars }, insight, memo, overwrite });
     clearInterval(heartbeat);
     if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
-    if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed };
+    if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed, related: result.related ?? [] };
     else if (result?.code === "EXISTS") note = { state: "exists", file: result.file };
     else if (result?.reloaded) note = { state: "error", code: "RELOADED" };
     else note = { state: "error", code: result?.code, message: result?.message, overwrite };
     drawSaveBar();
   }
 
-  // 팀즈·카톡에 붙여 넣을 세 줄: 제목, 한 줄, 주소.
+  // 팀즈·카톡에 붙여 넣을 글: 제목, (내 메모), 한 줄, 주소.
   async function copyShare(button) {
     const insight = insightAnswer();
     if (!insight || !article) return;
-    await copyText(shareText({ title: article.title, url: article.pageUrl, insight }));
+    await copyText(shareText({ title: article.title, url: article.pageUrl, insight, memo }));
     button.textContent = t("copied");
     setTimeout(() => button.isConnected && (button.textContent = t("shareCopy")), 1500);
   }
@@ -478,6 +516,7 @@
   function draw() {
     if (!host) return;
     const readingAt = ui.scroll.scrollTop; // 다시 그려도 읽던 자리는 그대로
+    const typing = memoCursor();
     ui.thread.textContent = "";
 
     if (!article) {
@@ -501,6 +540,7 @@
         if (index === 0 && mode === "insight" && insightAnswer()) ui.thread.append(saveBar()); // 이어 물은 뒤에도 첫 답 아래에 있다
       });
     }
+    restoreMemoCursor(typing);
     ui.scroll.scrollTop = readingAt;
     updateControls();
   }

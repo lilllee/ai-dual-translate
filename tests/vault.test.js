@@ -15,7 +15,7 @@ const oldStyle = (url, keywords) => `---\nurl: ${JSON.stringify(url)}\nsaved: 20
 test("새 글: 하위 폴더를 만들고 노트를 쓴다", async () => {
   const root = fakeDir();
   const result = await saveArticleNote(base(root));
-  assert.deepEqual(result, { ok: true, file: "2026-12-04 Hello.md", keywords: ["LLM", "RAG"], keywordsFailed: false });
+  assert.deepEqual(result, { ok: true, file: "2026-12-04 Hello.md", keywords: ["LLM", "RAG"], keywordsFailed: false, related: [] });
   const note = (await root.getDirectoryHandle("읽은 글")).read("2026-12-04 Hello.md");
   assert.ok(note.startsWith('---\nurl: "https://e.com/a"\nsaved: 2026-12-04\ntags:\n  - LLM\n  - RAG\n---\n## 한 줄\n'));
 });
@@ -79,7 +79,7 @@ test("키워드를 못 받아도 노트는 저장한다", async () => {
   for (const askKeywords of [async () => { throw new Error("서버 꺼짐"); }, async () => "I cannot help with that request, the note seems to be empty."]) {
     const root = fakeDir();
     const result = await saveArticleNote(base(root, { askKeywords }));
-    assert.deepEqual(result, { ok: true, file: "2026-12-04 Hello.md", keywords: [], keywordsFailed: true });
+    assert.deepEqual(result, { ok: true, file: "2026-12-04 Hello.md", keywords: [], keywordsFailed: true, related: [] });
     assert.ok(!(await root.getDirectoryHandle("읽은 글")).read("2026-12-04 Hello.md").includes("tags:"));
   }
 });
@@ -131,6 +131,31 @@ test("같은 글인지는 글 안의 자리(#제목)를 떼고 가린다. 주소
   assert.equal((await saveArticleNote(base(dir(), { url: "https://e.com/a#intro" }))).code, "EXISTS");
   assert.equal((await saveArticleNote(base(dir(), { url: "https://e.com/#/post/2" }))).ok, true);
 });
+test("전에 남긴 글 가운데 태그가 겹치는 것을 노트에 잇고 돌려준다", async () => {
+  const root = fakeDir({ "읽은 글": fakeDir({ "2026-12-01 A.md": ours("https://e.com/1", ["llm", "eval"]), "2026-12-02 B.md": ours("https://e.com/2", ["Rust"]) }) });
+  const result = await saveArticleNote(base(root)); // 이 글의 키워드: LLM, RAG (이미 있는 표기 llm 을 따른다)
+  assert.deepEqual(result.related, [{ file: "2026-12-01 A.md", title: "A", date: "2026-12-01", url: "https://e.com/1", shared: ["llm"] }]);
+  const note = (await root.getDirectoryHandle("읽은 글")).read(result.file);
+  assert.ok(note.includes("\n\n## 관련 글\n\n- [[2026-12-01 A]] (llm)\n\n## 원문\n"), note);
+});
+test("덮어쓸 때 그 노트 자신은 관련 글이 아니다", async () => {
+  const root = fakeDir({ "읽은 글": fakeDir({ "2026-12-01 Hello.md": ours("https://e.com/a", ["LLM"]) }) });
+  const result = await saveArticleNote(base(root, { overwrite: true }));
+  assert.deepEqual(result.related, []);
+  assert.ok(!(await root.getDirectoryHandle("읽은 글")).read(result.file).includes("## 관련 글"));
+});
+test("키워드를 못 받으면 관련 글도 없다", async () => {
+  const root = fakeDir({ "읽은 글": fakeDir({ "2026-12-01 A.md": ours("https://e.com/1", ["LLM"]) }) });
+  const result = await saveArticleNote(base(root, { askKeywords: async () => { throw new Error("off"); } }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.related, []);
+});
+test("내 메모를 노트 맨 앞에 쓴다", async () => {
+  const root = fakeDir();
+  const result = await saveArticleNote(base(root, { memo: "써먹자" }));
+  assert.ok((await root.getDirectoryHandle("읽은 글")).read(result.file).includes("---\n## 내 메모\n\n써먹자\n\n## 한 줄\n"));
+});
+
 test("쓰다가 실패하면 쓰던 것을 놓는다 (다음 쓰기가 막히지 않게)", async () => {
   const dir = fakeDir();
   let aborted = 0;

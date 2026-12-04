@@ -16,6 +16,7 @@ const {
   parseKeywords,
   oneLineOf,
   shareText,
+  relatedNotes,
 } = globalThis.__dualtrNotes;
 
 test("파일 이름: 날짜 + 제목, 못 쓰는 글자는 뺀다", () => {
@@ -279,6 +280,67 @@ test("공유용 글: 제목, 한 줄, 주소", () => {
   assert.equal(shareText({ title: "T", url: "https://e.com", insight: "## 한 줄\n요점." }), "T\n요점.\nhttps://e.com");
   assert.equal(shareText({ title: "T", url: "https://e.com", insight: "" }), "T\nhttps://e.com");
 });
+test("공유용 글: 내 메모가 있으면 제목 다음 줄에 한 줄로", () => {
+  assert.equal(shareText({ title: "T", url: "https://e.com", insight: "## 한 줄\n요점.", memo: " 내 생각\n둘째 " }), "T\n내 생각 둘째\n요점.\nhttps://e.com");
+  assert.equal(shareText({ title: "T", url: "https://e.com", insight: "## 한 줄\n요점.", memo: "  " }), "T\n요점.\nhttps://e.com");
+});
+
+// ---------- 내 메모, 전에 읽은 관련 글 ----------
+
+const BASIC = { url: "https://e.com/a", saved: "2026-12-04", keywords: ["LLM"], insight: "## 한 줄\n요점.", text: "본문.", truncated: false, languageName: "Korean" };
+const BASIC_NOTE = '---\nurl: "https://e.com/a"\nsaved: 2026-12-04\ntags:\n  - LLM\n---\n## 한 줄\n요점.\n\n## 원문\n\n본문.\n';
+
+test("노트: 내 메모는 맨 앞에, 관련 글은 정리와 원문 사이에", () => {
+  const note = buildNote({ ...BASIC, memo: "  회사 일에 써먹자.\r\n둘째 줄  ",
+    related: [{ file: "2026-11-01 A.md", shared: ["LLM", "eval"] }, { file: "메모.md", shared: ["LLM"] }] });
+  assert.equal(note, '---\nurl: "https://e.com/a"\nsaved: 2026-12-04\ntags:\n  - LLM\n---\n## 내 메모\n\n회사 일에 써먹자.\n둘째 줄\n\n## 한 줄\n요점.\n\n'
+    + "## 관련 글\n\n- [[2026-11-01 A]] (LLM, eval)\n- [[메모]] (LLM)\n\n## 원문\n\n본문.\n");
+});
+test("노트: 메모와 관련 글의 영어 이름표", () => {
+  const note = buildNote({ ...BASIC, languageName: "Japanese", memo: "try it", related: [{ file: "2026-11-01 A.md", shared: ["LLM"] }] });
+  assert.ok(note.includes("---\n## My note\n\ntry it\n\n## 한 줄\n"), note);
+  assert.ok(note.includes("\n\n## Related\n\n- [[2026-11-01 A]] (LLM)\n\n## Original\n"), note);
+});
+test("노트: 빈 메모와 빈 관련 글은 절을 만들지 않는다", () => {
+  assert.equal(buildNote({ ...BASIC, memo: " \n ", related: [] }), BASIC_NOTE);
+  assert.equal(buildNote(BASIC), BASIC_NOTE);
+});
+// 패널은 웹 페이지 안에 있다: 메모 칸의 글도 페이지가 바꿔 놓을 수 있으니 정리·원문처럼 다듬는다.
+test("노트: 메모도 다듬는다 (그림, 위키링크, 닫히지 않은 코드 블록)", async () => {
+  const note = buildNote({ ...BASIC, memo: "![x](https://e.com/p.png) [[링크]] <%* tp.x %>\n```dataviewjs\ncode" });
+  const html = await renderMarkdown(note.slice(note.indexOf("---", 3) + 4));
+  assert.ok(!/<img/i.test(html), html);
+  assert.ok(!note.includes("[[링크]]") && !note.includes("<%"), note);
+  assert.ok(!note.includes("```dataviewjs"), note);
+  assert.ok(/<h2[^>]*>한 줄<\/h2>/.test(html), html); // 메모의 코드 블록이 정리를 삼키지 않는다
+});
+
+test("관련 글: 겹치는 태그가 많은 순, 같으면 드문 태그가 겹친 글, 같으면 최근 글", () => {
+  const notes = [
+    { name: "2026-11-01 A.md", url: "https://e.com/a", keywords: ["LLM", "RAG", "eval"] },
+    { name: "2026-11-02 B.md", url: "https://e.com/b", keywords: ["LLM"] },
+    { name: "2026-11-03 C.md", url: "https://e.com/c", keywords: ["Rust"] },
+    { name: "2026-11-04 D.md", url: "https://e.com/d", keywords: ["llm"] },
+    { name: "2026-11-05 E.md", url: "https://e.com/e", keywords: ["eval"] },
+  ];
+  assert.deepEqual(relatedNotes(notes, ["LLM", "eval"]), [
+    { file: "2026-11-01 A.md", title: "A", date: "2026-11-01", url: "https://e.com/a", shared: ["LLM", "eval"] },
+    { file: "2026-11-05 E.md", title: "E", date: "2026-11-05", url: "https://e.com/e", shared: ["eval"] }, // eval 은 두 글, LLM 은 세 글에 있다
+    { file: "2026-11-04 D.md", title: "D", date: "2026-11-04", url: "https://e.com/d", shared: ["LLM"] },
+  ]);
+  assert.equal(relatedNotes(notes, ["LLM", "eval"], { max: 1 }).length, 1);
+});
+test("관련 글: 같은 주소의 노트, 링크로 쓸 수 없는 이름, 태그가 겹치지 않는 노트는 뺀다", () => {
+  const notes = [
+    { name: "2026-11-01 A.md", url: "https://e.com/a#top", keywords: ["LLM"] },
+    { name: "x [y].md", url: "https://e.com/b", keywords: ["LLM"] },
+    { name: "2026-11-03 C.md", url: "https://e.com/c", keywords: ["Rust"] },
+    { name: "메모.md", url: "https://e.com/d", keywords: ["LLM"] },
+  ];
+  assert.deepEqual(relatedNotes(notes, ["LLM"], { url: "https://e.com/a" }), [{ file: "메모.md", title: "메모", date: "", url: "https://e.com/d", shared: ["LLM"] }]);
+  assert.deepEqual(relatedNotes(notes, []), []);
+});
+
 test("같은 글을 가리는 열쇠: 글 안의 자리(#제목)는 떼고, 주소로 쓰이는 #/ 와 #! 는 남긴다", () => {
   const { noteKey } = globalThis.__dualtrNotes;
   assert.equal(noteKey("https://e.com/a#intro"), "https://e.com/a");
