@@ -30,7 +30,7 @@ redoButton.addEventListener("click", async () => {
   showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
 });
 
-// 지금 보는 글의 요약·분석·배울 점: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
+// 지금 보는 글의 요약·분석·인사이트: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
 for (const mode of ["summary", "analysis", "insight"]) {
   document.querySelector(`#${mode}`).addEventListener("click", async () => {
     const opened = await chrome.runtime.sendMessage({ type: "dualtr:openReader", tabId, mode });

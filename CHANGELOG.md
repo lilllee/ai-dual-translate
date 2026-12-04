@@ -2,6 +2,11 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.4.1 — 2026-12-04
+
+- The **Takeaways** tab is now called **Insights** (Korean: 인사이트), in the panel, the popup, the right-click menu and the shortcut list.
+- The middle heading of the answer, and of a saved note, changes with it. Notes saved earlier keep their old heading and are still read.
+
 ## 0.4.0 — 2026-12-04
 
 Takeaways, and saving what you read to Obsidian.

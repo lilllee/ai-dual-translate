@@ -5,5 +5,5 @@
   "cmdToggle": { "message": "Turn translation on / off for this tab" },
   "cmdSummarize": { "message": "Summarize this page (opens the reading panel)" },
   "cmdAnalyze": { "message": "Analyze this page (opens the reading panel)" },
-  "cmdInsight": { "message": "Takeaways from the current page (opens the reading panel)" }
+  "cmdInsight": { "message": "Insights from the current page (opens the reading panel)" }
 }

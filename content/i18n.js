@@ -11,7 +11,7 @@
       close: "Close",
       actSummary: "Summarize this page",
       actAnalysis: "Analyze this page",
-      actInsight: "What to take from this page",
+      actInsight: "Insights from this page",
 
       // 오류: 무엇이 잘못됐고 무엇을 하면 되는지
       errEmpty: "The model server returned an empty reply.",
@@ -52,7 +52,7 @@
       // 읽기 패널
       tabSummary: "Summary",
       tabAnalysis: "Analysis",
-      tabInsight: "Takeaways",
+      tabInsight: "Insights",
       panelLabel: "Summary and analysis",
       closeEsc: "Close (Esc)",
       askPlaceholder: "Ask more about this page",
@@ -70,7 +70,7 @@
       metaChars: "{chars} characters",
       metaTruncated: "The article is long: read the first {chars} characters of {total}.",
 
-      // 배울 점 아래: Obsidian 에 남기기, 공유용 복사
+      // 인사이트 아래: Obsidian 에 남기기, 공유용 복사
       noteSave: "Save to Obsidian",
       noteSaving: "Saving…",
       noteSaved: "Saved: {file}",
@@ -148,7 +148,7 @@
       close: "닫기",
       actSummary: "이 글 요약",
       actAnalysis: "이 글 분석",
-      actInsight: "이 글에서 배울 점",
+      actInsight: "이 글의 인사이트",
 
       errEmpty: "모델 서버가 빈 응답을 돌려주었습니다.",
       errEmptyAnswer: "모델이 빈 답을 돌려주었습니다.",
@@ -186,7 +186,7 @@
 
       tabSummary: "요약",
       tabAnalysis: "분석",
-      tabInsight: "배울 점",
+      tabInsight: "인사이트",
       panelLabel: "글 요약 · 분석",
       closeEsc: "닫기 (Esc)",
       askPlaceholder: "이 글에 대해 더 묻기",

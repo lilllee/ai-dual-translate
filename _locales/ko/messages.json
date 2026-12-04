@@ -5,5 +5,5 @@
   "cmdToggle": { "message": "이 탭의 번역 켜기 / 끄기" },
   "cmdSummarize": { "message": "지금 보는 글 요약 (읽기 패널 열기)" },
   "cmdAnalyze": { "message": "지금 보는 글 분석 (읽기 패널 열기)" },
-  "cmdInsight": { "message": "지금 보는 글에서 배울 점 (읽기 패널 열기)" }
+  "cmdInsight": { "message": "지금 보는 글의 인사이트 (읽기 패널 열기)" }
 }

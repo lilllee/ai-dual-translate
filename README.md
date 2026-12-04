@@ -41,21 +41,21 @@ Translations are remembered until you close the browser, so reloading a page or 
 Instead of copying the URL into a chatbot:
 
 - `Alt+S` → summary
-- icon → **Summarize this page** / **Analyze this page** / **What to take from this page**
+- icon → **Summarize this page** / **Analyze this page** / **Insights from this page**
 - right-click the page → the same three
 
 A panel opens on the right. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). The answer appears as it is written.
 You can ask follow-up questions in the panel. `Esc` closes it.
 The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
 
-**Takeaways** pulls out what you would want to remember later: one line, what to take away, things to try. The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
+**Insights** pulls out what you would want to remember later: one line, insights, things to try. The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
 **Copy to share**, under the answer, puts three lines on the clipboard — title, the one line, address — to paste into a chat.
 
-If a shortcut does nothing, set it at `chrome://extensions/shortcuts`. Takeaways has no default shortcut.
+If a shortcut does nothing, set it at `chrome://extensions/shortcuts`. Insights has no default shortcut.
 
 ## Save to Obsidian
 
-So that an article you read leaves something on your side. **Save to Obsidian**, under the takeaways, writes one note into your vault.
+So that an article you read leaves something on your side. **Save to Obsidian**, under the insights, writes one note into your vault.
 
 ```
 ---
@@ -67,7 +67,7 @@ tags:
 ---
 ## In one line
 …
-## What to take away
+## Insights
 …
 ## Original
 (the article text, not translated)
@@ -142,8 +142,8 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - Page text goes to the server you configured, and nowhere else. There is no telemetry and no server of ours.
 - Server addresses and API keys are stored in this browser only (`chrome.storage.local`).
 - Translations and the first summary / analysis of an article are kept in the browser's memory (`chrome.storage.session`) so the same text is not sent twice. They are not written to disk and are gone when the browser closes.
-- One thing is written to disk: when you have chosen a folder and press **Save to Obsidian**, a note (address, keywords, takeaways, original text) is written into that folder's subfolder. Nothing is written unless you press it.
-- To pick keywords when saving, the article title, the takeaways and the keyword names already in that folder are sent to the server you configured.
+- One thing is written to disk: when you have chosen a folder and press **Save to Obsidian**, a note (address, keywords, insights, original text) is written into that folder's subfolder. Nothing is written unless you press it.
+- To pick keywords when saving, the article title, the insights and the keyword names already in that folder are sent to the server you configured.
 - The page title is sent along with the paragraphs, as context for the translation.
 - It asks for access to all sites because it has to read and write on whatever page you translate or summarize. Nothing about a page is read or sent until you turn it on there.
 
@@ -191,7 +191,7 @@ No build step, no npm dependencies.
 ```
 npm test               # unit. needs only node 22+
 npm run test:e2e:setup # real browser, fake model: first run, settings page, languages
-npm run test:e2e:notes # real browser, fake model: takeaways, saving to Obsidian (writes to a virtual folder)
+npm run test:e2e:notes # real browser, fake model: insights, saving to Obsidian (writes to a virtual folder)
 npm run test:e2e       # real browser + real model. needs config.local.json
 npm run test:e2e:long  # a model that answers late (about a minute)
 ```

@@ -37,15 +37,15 @@ test("제목 안의 치환 표시와 따옴표는 글자 그대로 들어간다"
   assert.ok(system.content.includes(title));
 });
 
-test("배울 점: 정해 준 소제목 세 개로 시킨다 (한국어)", () => {
+test("인사이트: 정해 준 소제목 세 개로 시킨다 (한국어)", () => {
   const [, user] = buildReadMessages({ mode: "insight", article: { title: "T", text: "본문", truncated: false } }, "Korean");
-  for (const heading of ["## 한 줄", "## 배울 점", "## 해 볼 것"]) assert.ok(user.content.includes(heading), heading);
+  for (const heading of ["## 한 줄", "## 인사이트", "## 해 볼 것"]) assert.ok(user.content.includes(heading), heading);
   assert.ok(!user.content.includes("{{"));
   assert.ok(user.content.startsWith("<article>\nTitle: T\n\n본문\n</article>"));
 });
-test("배울 점: 목록에 없는 언어는 영어 소제목을 주고 옮기게 한다", () => {
+test("인사이트: 목록에 없는 언어는 영어 소제목을 주고 옮기게 한다", () => {
   const [, user] = buildReadMessages({ mode: "insight", article: { title: "T", text: "x", truncated: false } }, "German");
-  assert.ok(user.content.includes("## What to take away"));
+  assert.ok(user.content.includes("## Insights"));
   assert.ok(user.content.includes("Translate each heading into German"));
 });
 test("키워드 요청: 기존 키워드와 노트를 자료로 넣는다", () => {

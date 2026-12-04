@@ -1,4 +1,4 @@
-// 배울 점 뽑기와 Obsidian 에 남기기를 실제 브라우저에서 검사한다.
+// 인사이트 뽑기와 Obsidian 에 남기기를 실제 브라우저에서 검사한다.
 // 모델은 이 파일 안의 가짜 OpenAI 호환 서버가 맡는다. 실제 서버(config.local.json)는 쓰지 않는다.
 // 폴더 고르는 창은 자동으로 누를 수 없어서, 브라우저가 주는 가상 폴더(OPFS)의 하위 디렉터리를 진짜 폴더 대신 쓴다.
 // 가상 폴더는 권한 없음과 Obsidian 이 켜진 폴더의 쓰기 실패를 재현하지 못한다. 그것은 단위 테스트(tests/vault.test.js)와 손으로 하는 확인이 맡는다.
@@ -21,13 +21,13 @@ function check(name, ok, detail = "") {
 // ---------- 가짜 모델 서버 + 검사용 페이지 ----------
 
 const PAGES = ["article.html", "article-div.html"];
-const readRequests = []; // 읽기 패널이 보낸 요청 (요약 · 분석 · 배울 점)
+const readRequests = []; // 읽기 패널이 보낸 요청 (요약 · 분석 · 인사이트)
 const keywordRequests = []; // 남길 때 키워드를 묻는 요청
 let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
 
-// 배울 점의 답. 노트에 들어가면 안 되는 것들을 일부러 섞었다: 태그, 그림, 위키링크, 나쁜 링크, 그려지는 코드 블록, 플러그인 명령.
+// 인사이트의 답. 노트에 들어가면 안 되는 것들을 일부러 섞었다: 태그, 그림, 위키링크, 나쁜 링크, 그려지는 코드 블록, 플러그인 명령.
 const INSIGHT = [
-  '## 한 줄\n\n가짜 배울 점의 **요점**이다.\n\n## 배울 점\n\n- 기법: 첫째 <img src=x onerror="window.__xss=1"> ![추적](https://example.com/p.png)\n',
+  '## 한 줄\n\n가짜 인사이트의 **요점**이다.\n\n## 인사이트\n\n- 기법: 첫째 <img src=x onerror="window.__xss=1"> ![추적](https://example.com/p.png)\n',
   "- 조심할 것: [[가짜 링크]] 와 [나쁜 링크](javascript:window.__xss=1)\n\n```mermaid\ngraph TD; A[<%* tp.x %>]\n",
   "```\n\n## 해 볼 것\n\n- `= this.file.name` 을 돌려 본다\n",
 ];
@@ -121,7 +121,7 @@ try {
       await page.front();
     }
   };
-  // 배울 점을 열고 답이 다 올 때까지 기다린다.
+  // 인사이트를 열고 답이 다 올 때까지 기다린다.
   const openInsight = async (page, url) => {
     await page.front();
     await command("insight-page", url);
@@ -131,18 +131,18 @@ try {
     return r;
   };
 
-  // ===== [1] 배울 점을 여는 길 =====
+  // ===== [1] 인사이트를 여는 길 =====
   const urlA = origin + "/article.html";
   const a = await openPage(urlA);
-  await step("[1] 배울 점 열기", a);
+  await step("[1] 인사이트 열기", a);
   const popup = await openPage(popupUrl(await tabIdOf(urlA)));
-  check("팝업에 배울 점 단추가 있다", (await popup.eval("document.querySelector('#insight')?.textContent ?? null")) === "이 글에서 배울 점");
+  check("팝업에 인사이트 단추가 있다", (await popup.eval("document.querySelector('#insight')?.textContent ?? null")) === "이 글의 인사이트");
   await popup.close();
 
   const ra = await openInsight(a, urlA);
-  check("배울 점 탭이 열리고 답이 그려진다", (await ra.selected()) === "insight" && JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄", "배울 점", "해 볼 것"]), `${await ra.selected()} ${JSON.stringify(await ra.headings())}`);
+  check("인사이트 탭이 열리고 답이 그려진다", (await ra.selected()) === "insight" && JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄", "인사이트", "해 볼 것"]), `${await ra.selected()} ${JSON.stringify(await ra.headings())}`);
   const sent = readRequests.at(-1)?.first ?? "";
-  check("배울 점 요청에 그 과제가 들어 있다", sent.includes("## 배울 점") && sent.includes("<article>"), sent.slice(-300));
+  check("인사이트 요청에 그 과제가 들어 있다", sent.includes("## 인사이트") && sent.includes("<article>"), sent.slice(-300));
 
   await ra.click(".close");
   await waitFor("패널 닫힘", async () => !(await ra.isOpen()), 5000);
@@ -170,7 +170,7 @@ try {
   await waitFor("요약", async () => ((await rb.headings()) || []).includes("한 줄 요약"), 15000).catch(() => {});
   check("요약 탭에는 단추 줄이 없다", (await rb.q("!!root.querySelector('.savebar')")) === false);
   await rb.click("[data-mode=insight]");
-  check("배울 점 탭으로 돌아오면 다시 있다", (await rb.q("!!root.querySelector('.savebar')")) === true);
+  check("인사이트 탭으로 돌아오면 다시 있다", (await rb.q("!!root.querySelector('.savebar')")) === true);
 
   // ===== [3] 폴더를 고르지 않았을 때 =====
   await step("[3] 폴더를 고르지 않았을 때", b);
@@ -217,7 +217,7 @@ try {
   const leaked = ["나쁜 링크](javascript:", "```mermaid", "<%", "<img"].filter((piece) => noteA.replaceAll("\\<img", "").includes(piece));
   check("노트 안의 위험한 글은 다듬어져 있다", kept.length === 0 && leaked.length === 0, `빠진 것 ${JSON.stringify(kept)}, 남은 것 ${JSON.stringify(leaked)}`);
   const asked = keywordRequests[0]?.messages[1].content ?? "";
-  check("키워드 요청은 제목과 정리만 보낸다 (원문은 보내지 않는다)", keywordRequests.length === 1 && asked.startsWith("<existing>\n(none)\n</existing>") && asked.includes("Title: How service workers stay alive") && asked.includes("가짜 배울 점") && !asked.includes("BODYMARK1"), asked.slice(0, 200));
+  check("키워드 요청은 제목과 정리만 보낸다 (원문은 보내지 않는다)", keywordRequests.length === 1 && asked.startsWith("<existing>\n(none)\n</existing>") && asked.includes("Title: How service workers stay alive") && asked.includes("가짜 인사이트") && !asked.includes("BODYMARK1"), asked.slice(0, 200));
   check("키워드 요청은 고른 모델로 보낸다", keywordRequests[0]?.model === "fake-gpt", JSON.stringify(keywordRequests[0]?.model));
 
   // ===== [5] 둘째 글 =====
@@ -258,7 +258,7 @@ try {
   check("복사하면 알려 준다", (await ra.text(".share")) === "복사했습니다", await ra.text(".share"));
   // 윈도우의 클립보드는 줄바꿈을 CRLF 로 돌려준다.
   const clip = (await a.eval("navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)")).replaceAll("\r\n", "\n");
-  check("제목, 한 줄, 주소 세 줄을 넣는다", clip === `How service workers stay alive\n가짜 배울 점의 요점이다.\n${urlA}`, JSON.stringify(clip));
+  check("제목, 한 줄, 주소 세 줄을 넣는다", clip === `How service workers stay alive\n가짜 인사이트의 요점이다.\n${urlA}`, JSON.stringify(clip));
   check("그러는 동안 페이지에서 스크립트가 실행되지 않았다", (await a.eval("typeof window.__xss")) === "undefined" && (await b.eval("typeof window.__xss")) === "undefined");
 
   // ===== [8] 설정 화면의 폴더 절 =====

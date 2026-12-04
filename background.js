@@ -43,7 +43,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
-  // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석 / 배울 점
+  // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석 / 인사이트
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "dualtr-summary", title: t("actSummary"), contexts: ["page", "selection", "link"] });
     chrome.contextMenus.create({ id: "dualtr-analysis", title: t("actAnalysis"), contexts: ["page", "selection", "link"] });

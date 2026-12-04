@@ -246,7 +246,7 @@ try {
     await command("summarize-page", origin + "/article.html");
     await waitFor("패널", () => page.eval(`!!${PANEL}?.querySelector('[role=tab]')`), 15000).catch(() => {});
     const tabs = await page.eval(`[...${PANEL}.querySelectorAll('[role=tab]')].map((b) => b.textContent).join('|')`);
-    check("읽기 패널이 영어다", tabs === "Summary|Analysis|Takeaways", tabs);
+    check("읽기 패널이 영어다", tabs === "Summary|Analysis|Insights", tabs);
   }
 
   console.log(failures.length ? `\n실패 ${failures.length}건:\n - ${failures.join("\n - ")}` : "\n모든 항목 통과");
