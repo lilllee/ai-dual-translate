@@ -459,32 +459,73 @@
 
   // ---------- 기억할 문장: 원문에 그대로 있는 인용만 남긴다 ----------
 
-  const QUOTE_MIN = 8; // 뼈대가 이보다 짧은 인용은 원문 어디에나 있을 수 있어 가릴 수 없다
-  // 낱말만 남긴 뼈대: 글자와 숫자만, 소문자로. 따옴표·문장 부호·강조 표시·빈칸이 달라도 낱말이 같으면 같은 문장으로 본다.
+  const QUOTE_MIN = 8; // 글자가 이보다 적은 인용(이나 줄임표로 이은 조각)은 원문 어디에나 있을 수 있어 가릴 수 없다
+  const TAIL_TRIES = 20; // 줄 끝의 번역을 가를 때 살펴볼 괄호의 수
+  // 낱말만 남긴 뼈대: 글자와 숫자만, 소문자로, 낱말 사이는 빈칸 하나로. 따옴표·문장 부호·강조 표시·빈칸이 달라도
+  // 낱말이 같으면 같은 문장으로 본다. 낱말의 경계는 남긴다: 다 붙이면 "3.5"와 "35", "not able"과 "notable"이 같아진다.
+  // 결합 부호(\p{M})도 남긴다: 태국어나 데바나가리에서는 그것이 모음이라, 지우면 다른 낱말이 같아진다.
   const skeleton = (text) =>
     String(text ?? "")
       .normalize("NFKC")
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "");
+      .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
+      .trim();
   const inParens = (line) => /^[(（][\s\S]*[)）]$/.test(line);
+  // 낱말을 띄어 쓰지 않는 글자: 이 글자 옆에서는 낱말의 경계를 따질 수 없다.
+  const UNSPACED = "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}]";
+  const STARTS_UNSPACED = new RegExp(`^${UNSPACED}`, "u");
+  const ENDS_UNSPACED = new RegExp(`${UNSPACED}$`, "u");
+
+  // 조각이 원문의 뼈대에 낱말 단위로 있는 자리 (from 부터). 없으면 -1.
+  function findPiece(piece, body, from) {
+    for (let at = body.indexOf(piece, from); at >= 0; at = body.indexOf(piece, at + 1)) {
+      const end = at + piece.length;
+      const opens = at === 0 || body[at - 1] === " " || STARTS_UNSPACED.test(piece) || ENDS_UNSPACED.test(body.slice(Math.max(0, at - 2), at));
+      const closes =
+        end === body.length ||
+        body[end] === " " ||
+        ENDS_UNSPACED.test(piece) ||
+        STARTS_UNSPACED.test(body.slice(end, end + 2)) ||
+        // 낱말 끝에 붙은 각주 번호 ("operate2."): 글자로 끝난 조각 뒤에 숫자만 붙어 있으면 낱말은 거기서 끝난 것이다.
+        (/\p{L}$/u.test(piece) && /^\p{N}{1,3}(?: |$)/u.test(body.slice(end, end + 4)));
+      if (opens && closes) return at;
+    }
+    return -1;
+  }
 
   // 인용이 원문(의 뼈대)에 있는가. 줄임표로 이은 인용은 조각이 모두, 그 순서로 있어야 한다.
+  // 조각마다 길이를 본다: 합만 보면 원문에 흩어진 낱말을 줄임표로 이어 없는 문장을 만들 수 있다.
   function quoteIsReal(quote, body) {
     const pieces = quote.split(/…|\.{3,}/).map(skeleton).filter(Boolean);
-    if (pieces.join("").length < QUOTE_MIN) return false;
+    if (pieces.length === 0) return false;
     let from = 0;
     for (const piece of pieces) {
-      const at = body.indexOf(piece, from);
+      if (piece.replace(/ /g, "").length < QUOTE_MIN) return false;
+      const at = findPiece(piece, body, from);
       if (at < 0) return false;
       from = at + piece.length;
     }
     return true;
   }
 
+  // 번역을 같은 줄 끝에 괄호로 붙인 인용을 가른다. 인용에도 번역에도 괄호가 있을 수 있어서,
+  // 뒤의 괄호부터 차례로 "그 앞까지가 원문에 있는가"를 본다.
+  function splitTail(content, body) {
+    if (!/[)）]$/.test(content)) return null;
+    let tries = 0;
+    for (let at = content.length - 1; at > 0 && tries < TAIL_TRIES; at -= 1) {
+      if (content[at] !== "(" && content[at] !== "（") continue;
+      tries += 1;
+      const quote = content.slice(0, at).trim();
+      if (quote && quoteIsReal(quote, body)) return { quote, translation: content.slice(at) };
+    }
+    return null;
+  }
+
   // 인사이트의 답에서 인용(">" 로 시작하는 줄)을 원문과 맞춰 본다. 원문에 그대로 없는 인용은 뺀다:
   // 모델이 지어낸 문장이 노트에 원문의 말처럼 남으면 안 된다. 절의 제목이 무엇이든(언어가 달라도) 인용 줄만 보고 가린다.
-  // 남긴 인용 바로 뒤의 괄호 줄은 그 번역이다. 모델마다 적는 모양이 달라서(> 를 붙이거나 안 붙이거나, 같은 줄 끝에 적거나)
-  // 한 가지로 고쳐 쓴다: 인용, 빈 인용 줄, 번역. 인용이 다 빠진 절은 제목도 뺀다.
+  // 남긴 인용 뒤의 괄호 줄은 그 번역이다. 모델마다 적는 모양이 달라서(> 를 붙이거나 안 붙이거나, 빈 줄을 두거나, 같은 줄 끝에 적거나)
+  // 한 가지로 고쳐 쓴다: 인용, 빈 인용 줄, 번역. 빼낸 인용 뒤의 괄호 줄은 그 번역이므로 함께 뺀다. 인용이 다 빠진 절은 제목도 뺀다.
   function keepRealQuotes(insight, text) {
     const source = String(insight ?? "");
     if (!/^[ \t]*>/m.test(source)) return source;
@@ -492,86 +533,95 @@
     const out = [];
     let fence = null; // 코드 블록 안이면 그 울타리의 글자
     let last = null; // 방금 남긴 인용: 그 뒤의 괄호 줄을 번역으로 받는다
+    let held = []; // 남긴 인용 뒤의 빈 줄: 번역이 이어지면 버리고, 아니면 그대로 쓴다
+    let orphan = false; // 방금 인용을 뺐다: 이어지는 괄호 줄(그 번역)도 함께 뺀다
     let dropped = false; // 빼낸 것이 있다
     let cleaning = false; // 방금 줄을 뺐다: 그 자리에 겹쳐 남는 빈 줄을 줄인다
-    let orphan = false; // 바로 앞 줄이 빼낸 인용이다: 그 뒤의 괄호 줄(번역)도 함께 뺀다
     let section = null; // 지금 절: { at: 제목 줄의 자리, dropped: 이 절에서 뺀 인용이 있다 }
 
     const isBlank = (line) => line.trim() === "";
+    const awaiting = () => last !== null && !last.translated;
+    const flush = () => {
+      out.push(...held);
+      held = [];
+    };
     const closeSection = () => {
       if (section?.dropped && out.slice(section.at + 1).every(isBlank)) out.length = section.at;
     };
     const keep = (quote) => {
+      flush();
       if (/^[ \t]*>/.test(out.at(-1) ?? "")) out.push(""); // 인용마다 따로 떨어진 인용문으로
       out.push(`> ${quote}`);
       last = { translated: false };
-      cleaning = false;
+      orphan = cleaning = false;
     };
     const translate = (line) => {
+      held = [];
       out.push(">", `> ${line}`);
       last.translated = true;
     };
     const drop = () => {
+      flush();
       last = null;
       dropped = cleaning = orphan = true;
       if (section) section.dropped = true;
     };
+    // 인용도 번역도 아닌 줄: 그대로 쓴다.
+    const pass = (line) => {
+      flush();
+      out.push(line);
+      last = null;
+      orphan = cleaning = false;
+    };
 
     // 줄 끝이 CRLF 인 답: \r 이 남으면 인용 줄을 알아보지 못해 가리지 않은 채 지나간다.
     for (const line of source.split(/\r\n|\r|\n/)) {
-      const afterDropped = orphan;
-      orphan = false;
       const mark = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1][0];
       if (fence || mark) {
         if (!fence) fence = mark;
         else if (mark === fence) fence = null;
-        out.push(line);
-        last = null;
-        cleaning = false;
+        pass(line);
         continue;
       }
       const quoted = /^[ \t]*>[ \t]?(.*)$/.exec(line);
+      const content = (quoted ? quoted[1] : line).trim();
+      if (content === "") {
+        if (quoted) continue; // 인용 안의 빈 줄 (인용과 번역 사이): 다시 쓸 때 넣는다
+        if (awaiting()) held.push(line);
+        else if (!(cleaning && isBlank(out.at(-1) ?? ""))) out.push(line);
+        continue;
+      }
+      // 괄호 줄은 앞 인용의 번역이다. 원문에 있는 괄호 문장은 번역이 아니다: 그것까지 번역으로 받으면
+      // 한 번 거른 답을 다시 거를 때 모양이 달라진다.
+      if (inParens(content) && !quoteIsReal(content, body)) {
+        if (awaiting()) {
+          translate(content);
+          continue;
+        }
+        if (orphan) continue; // 빼낸 인용의 번역
+      }
       if (!quoted) {
-        const plain = line.trim();
-        if (last && !last.translated && inParens(plain)) {
-          translate(plain);
-          continue;
-        }
-        if (afterDropped && inParens(plain)) continue; // > 없이 적은 번역
-        if (plain === "") {
-          last = null;
-          if (cleaning && isBlank(out.at(-1) ?? "")) continue;
-          out.push(line);
-          continue;
-        }
         if (/^#{1,6}\s/.test(line)) {
+          flush();
           closeSection();
           section = { at: out.length, dropped: false };
         }
-        out.push(line);
-        last = null;
-        cleaning = false;
-        continue;
-      }
-      const content = quoted[1].trim();
-      if (content === "") continue; // 인용 안의 빈 줄 (인용과 번역 사이): 다시 쓸 때 넣는다
-      if (last && !last.translated && inParens(content)) {
-        translate(content);
+        pass(line);
         continue;
       }
       if (quoteIsReal(content, body)) {
         keep(content);
         continue;
       }
-      // 번역을 같은 줄 끝에 괄호로 붙인 것
-      const tail = /^(.*\S)\s*([(（][^()（）]*[)）])$/.exec(content);
-      if (tail && quoteIsReal(tail[1], body)) {
-        keep(tail[1]);
-        translate(tail[2]);
+      const tail = splitTail(content, body);
+      if (tail) {
+        keep(tail.quote);
+        translate(tail.translation);
       } else {
         drop();
       }
     }
+    flush();
     closeSection();
     if (!dropped) return out.join("\n");
     // 뺀 자리의 끝에 남은 빈 줄을 정리한다. 끝의 줄바꿈은 원래대로.

@@ -222,7 +222,8 @@
       port?.disconnect();
       // 인사이트의 첫 답: 인용("기억할 문장")이 정말 원문에 있는지 맞춰 보고, 없는 것은 뺀다.
       // 모델이 지어낸 문장이 원문의 말처럼 화면과 노트에 남으면 안 된다. 다 온 뒤에 한 번만 한다 (쓰는 중에는 문장이 아직 덜 왔다).
-      if (state === "done" && target === "insight" && thread[0] === entry && article?.text) entry.content = keepRealQuotes(entry.content, article.text);
+      // 오류로 끊긴 답도 가린다: 온 데까지는 화면에 남고 복사할 수 있다.
+      if (target === "insight" && thread[0] === entry && entry.content && article?.text) entry.content = keepRealQuotes(entry.content, article.text);
       // 다 쓴 글로 한 번 더 바꾼 뒤에 그린다 (쓰는 중에는 닫히지 않은 강조를 닫아서 보여 줬다).
       const redraw = () => target === mode && draw();
       if (entry.content) renderEntry(entry).then(redraw);

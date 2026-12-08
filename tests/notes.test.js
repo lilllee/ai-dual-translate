@@ -377,6 +377,52 @@ test("인용: 인용이 없는 답, 코드 블록 안의 > 는 그대로 둔다"
   assert.equal(keepRealQuotes(code, SOURCE), code);
   assert.equal(keepRealQuotes("", SOURCE), "");
 });
+const SOURCE2 = "Revenue grew 3.5 percent last year, and the team is not able to explain why. We spend our complexity (and headcount) budget where it pays. 我们需要更多的注意力来审查代码。";
+const FAKE = "> Models will solve alignment by themselves.";
+
+test("인용: 인용과 번역 사이에 빈 줄이 있어도 번역으로 받고, 빼낸 인용의 번역은 남기지 않는다", () => {
+  const spaced = `${head}> Pipes are fine.\n\n(파이프는 멀쩡하다.)\n\n${FAKE}\n\n(모델이 정렬 문제를 스스로 풀 것이다.)\n`;
+  assert.equal(keepRealQuotes(spaced, SOURCE), `${head}> Pipes are fine.\n>\n> (파이프는 멀쩡하다.)\n`);
+  // 빼낸 인용의 번역이 앞의 진짜 인용에 붙으면 안 된다.
+  for (const tail of ["\n>\n(모델이 풀 것이다.)\n", "\n(모델이 풀 것이다.)\n(모델이 풀 것이다.)\n", "\n\n> (모델이 풀 것이다.)\n"]) {
+    const once = keepRealQuotes(`${head}> Pipes are fine.\n${FAKE}${tail}`, SOURCE);
+    assert.equal(once, `${head}> Pipes are fine.\n`, JSON.stringify(tail));
+    assert.equal(keepRealQuotes(once, SOURCE), once);
+  }
+  // 다 지어낸 것이면 번역만 남아 절이 살아 있어서도 안 된다.
+  assert.equal(keepRealQuotes(`${head}${FAKE}\n\n(모델이 풀 것이다.)\n`, SOURCE), "## 한 줄\n요점.\n\n## 인사이트\n- **주장이다**: 까닭.\n");
+  // 번역이 없는 인용 뒤의 빈 줄과 본문은 그대로다.
+  const plain = `${head}> Pipes are fine.\n\n\n끝말.\n`;
+  assert.equal(keepRealQuotes(plain, SOURCE), plain);
+});
+test("인용: 같은 줄 끝에 붙인 번역 안에 괄호가 있어도, 인용 안에 괄호가 있어도 가른다", () => {
+  assert.equal(keepRealQuotes(`${head}> Pipes are fine. (파이프(pipe)는 멀쩡하다(fine).)\n`, SOURCE), `${head}> Pipes are fine.\n>\n> (파이프(pipe)는 멀쩡하다(fine).)\n`);
+  const inner = "We spend our complexity (and headcount) budget where it pays.";
+  assert.equal(keepRealQuotes(`${head}> ${inner} (복잡성(과 인력) 예산을 쓴다.)\n`, SOURCE2), `${head}> ${inner}\n>\n> (복잡성(과 인력) 예산을 쓴다.)\n`);
+  assert.equal(keepRealQuotes(`${head}> ${inner}\n`, SOURCE2), `${head}> ${inner}\n`);
+});
+test("인용: 숫자나 낱말의 경계를 바꾼 인용, 원문의 낱말을 줄임표로 이어 붙인 인용은 뺀다", () => {
+  const kept = "## 한 줄\n요점.\n\n## 인사이트\n- **주장이다**: 까닭.\n";
+  assert.equal(keepRealQuotes(`${head}> Revenue grew 35 percent last year.\n`, SOURCE2), kept); // 원문은 3.5
+  assert.equal(keepRealQuotes(`${head}> The team is notable.\n`, SOURCE2), kept); // 원문은 not able
+  assert.equal(keepRealQuotes(`${head}> Pipes are … bad … with an LLM.\n`, SOURCE), kept);
+  const real = `${head}> Revenue grew 3.5 percent last year, and the team is not able to explain why.\n`;
+  assert.equal(keepRealQuotes(real, SOURCE2), real);
+  // 낱말 끝에 붙은 각주 번호 ("operate2.")는 원문의 낱말이 아니다: 그 앞에서 끝난 인용도 받는다.
+  const noted = `${head}> The cost dominates the systems we operate.\n`;
+  assert.equal(keepRealQuotes(noted, "The cost dominates the systems we operate2.\n\nRather than that, we wait."), noted);
+  // 띄어 쓰지 않는 글자는 낱말 경계를 따지지 않는다.
+  const han = `${head}> 我们需要更多的注意力\n`;
+  assert.equal(keepRealQuotes(han, SOURCE2), han);
+});
+test("인용: 원문에 있는 괄호 문장은 번역이 아니라 인용이다 (다시 걸러도 그대로)", () => {
+  const source = `${SOURCE} (Attention is the scarce resource here.)`;
+  for (const middle of ["> Made up sentence here.\n", "\n", ""]) {
+    const once = keepRealQuotes(`${head}> Pipes are fine.\n${middle}> (Attention is the scarce resource here.)\n`, source);
+    assert.equal(once, `${head}> Pipes are fine.\n\n> (Attention is the scarce resource here.)\n`, JSON.stringify(middle));
+    assert.equal(keepRealQuotes(once, source), once);
+  }
+});
 test("인용: 줄 끝이 CRLF 인 답도 가린다", () => {
   const answer = `${head}> Pipes are fine.\n> Made up sentence here.\n(지어낸 문장.)\n`.split("\n").join("\r\n");
   assert.equal(keepRealQuotes(answer, SOURCE), `${head}> Pipes are fine.\n`);
