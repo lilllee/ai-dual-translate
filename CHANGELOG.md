@@ -2,6 +2,17 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.6.0 — 2026-12-04
+
+Insights that are insights, and quotes checked against the article.
+
+- **Insights are picked differently.** The answer used to read like a second summary. It now looks for what is not obvious, what goes against a common assumption, why something works or fails, and what you can carry over to your own work. There are three or four bullets, the most important first, and each starts with the point itself in bold, written as a claim rather than a topic ("Attention is the bottleneck", not "Bottleneck"). The one-line section states the point instead of describing the article.
+- **Nothing added.** The instructions now say that every number and name must be in the text as the text gives it, that a "maybe" stays a maybe, and that no verdict is added. In an opinion piece the reasoning is reported as the author's. This came from testing with a small local model, which changed figures and added conclusions when asked for strong claims.
+- **Worth quoting** (Korean: 기억할 문장): a new last section with one or two sentences copied from the article, and a translation under each when the sentence is not in your language. The extension checks every quote against the article text and removes those that are not there word for word, so a sentence the model made up or reworded is not saved as the author's. Quotation marks, punctuation and spacing may differ; the words may not. If no quote survives, the section is left out. The check runs when the answer has finished, so a quote shown while the answer is being written can disappear.
+- A saved note keeps the quotes as a blockquote under `## Worth quoting`. Notes saved earlier are not changed.
+
+Tested by running both configured models on ten public articles of different kinds (opinion, tutorial, reference, long essay, discussion thread, encyclopedia entry) and reading the answers.
+
 ## 0.5.0 — 2026-12-04
 
 Notes that link to what you read before, and a line of your own.

@@ -457,6 +457,128 @@
     return oneSpace(paragraph.join(" ").replace(/^[-*]\s+/, "").split("**").join(""));
   }
 
+  // ---------- 기억할 문장: 원문에 그대로 있는 인용만 남긴다 ----------
+
+  const QUOTE_MIN = 8; // 뼈대가 이보다 짧은 인용은 원문 어디에나 있을 수 있어 가릴 수 없다
+  // 낱말만 남긴 뼈대: 글자와 숫자만, 소문자로. 따옴표·문장 부호·강조 표시·빈칸이 달라도 낱말이 같으면 같은 문장으로 본다.
+  const skeleton = (text) =>
+    String(text ?? "")
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "");
+  const inParens = (line) => /^[(（][\s\S]*[)）]$/.test(line);
+
+  // 인용이 원문(의 뼈대)에 있는가. 줄임표로 이은 인용은 조각이 모두, 그 순서로 있어야 한다.
+  function quoteIsReal(quote, body) {
+    const pieces = quote.split(/…|\.{3,}/).map(skeleton).filter(Boolean);
+    if (pieces.join("").length < QUOTE_MIN) return false;
+    let from = 0;
+    for (const piece of pieces) {
+      const at = body.indexOf(piece, from);
+      if (at < 0) return false;
+      from = at + piece.length;
+    }
+    return true;
+  }
+
+  // 인사이트의 답에서 인용(">" 로 시작하는 줄)을 원문과 맞춰 본다. 원문에 그대로 없는 인용은 뺀다:
+  // 모델이 지어낸 문장이 노트에 원문의 말처럼 남으면 안 된다. 절의 제목이 무엇이든(언어가 달라도) 인용 줄만 보고 가린다.
+  // 남긴 인용 바로 뒤의 괄호 줄은 그 번역이다. 모델마다 적는 모양이 달라서(> 를 붙이거나 안 붙이거나, 같은 줄 끝에 적거나)
+  // 한 가지로 고쳐 쓴다: 인용, 빈 인용 줄, 번역. 인용이 다 빠진 절은 제목도 뺀다.
+  function keepRealQuotes(insight, text) {
+    const source = String(insight ?? "");
+    if (!/^[ \t]*>/m.test(source)) return source;
+    const body = skeleton(text);
+    const out = [];
+    let fence = null; // 코드 블록 안이면 그 울타리의 글자
+    let last = null; // 방금 남긴 인용: 그 뒤의 괄호 줄을 번역으로 받는다
+    let dropped = false; // 빼낸 것이 있다
+    let cleaning = false; // 방금 줄을 뺐다: 그 자리에 겹쳐 남는 빈 줄을 줄인다
+    let orphan = false; // 바로 앞 줄이 빼낸 인용이다: 그 뒤의 괄호 줄(번역)도 함께 뺀다
+    let section = null; // 지금 절: { at: 제목 줄의 자리, dropped: 이 절에서 뺀 인용이 있다 }
+
+    const isBlank = (line) => line.trim() === "";
+    const closeSection = () => {
+      if (section?.dropped && out.slice(section.at + 1).every(isBlank)) out.length = section.at;
+    };
+    const keep = (quote) => {
+      if (/^[ \t]*>/.test(out.at(-1) ?? "")) out.push(""); // 인용마다 따로 떨어진 인용문으로
+      out.push(`> ${quote}`);
+      last = { translated: false };
+      cleaning = false;
+    };
+    const translate = (line) => {
+      out.push(">", `> ${line}`);
+      last.translated = true;
+    };
+    const drop = () => {
+      last = null;
+      dropped = cleaning = orphan = true;
+      if (section) section.dropped = true;
+    };
+
+    // 줄 끝이 CRLF 인 답: \r 이 남으면 인용 줄을 알아보지 못해 가리지 않은 채 지나간다.
+    for (const line of source.split(/\r\n|\r|\n/)) {
+      const afterDropped = orphan;
+      orphan = false;
+      const mark = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1][0];
+      if (fence || mark) {
+        if (!fence) fence = mark;
+        else if (mark === fence) fence = null;
+        out.push(line);
+        last = null;
+        cleaning = false;
+        continue;
+      }
+      const quoted = /^[ \t]*>[ \t]?(.*)$/.exec(line);
+      if (!quoted) {
+        const plain = line.trim();
+        if (last && !last.translated && inParens(plain)) {
+          translate(plain);
+          continue;
+        }
+        if (afterDropped && inParens(plain)) continue; // > 없이 적은 번역
+        if (plain === "") {
+          last = null;
+          if (cleaning && isBlank(out.at(-1) ?? "")) continue;
+          out.push(line);
+          continue;
+        }
+        if (/^#{1,6}\s/.test(line)) {
+          closeSection();
+          section = { at: out.length, dropped: false };
+        }
+        out.push(line);
+        last = null;
+        cleaning = false;
+        continue;
+      }
+      const content = quoted[1].trim();
+      if (content === "") continue; // 인용 안의 빈 줄 (인용과 번역 사이): 다시 쓸 때 넣는다
+      if (last && !last.translated && inParens(content)) {
+        translate(content);
+        continue;
+      }
+      if (quoteIsReal(content, body)) {
+        keep(content);
+        continue;
+      }
+      // 번역을 같은 줄 끝에 괄호로 붙인 것
+      const tail = /^(.*\S)\s*([(（][^()（）]*[)）])$/.exec(content);
+      if (tail && quoteIsReal(tail[1], body)) {
+        keep(tail[1]);
+        translate(tail[2]);
+      } else {
+        drop();
+      }
+    }
+    closeSection();
+    if (!dropped) return out.join("\n");
+    // 뺀 자리의 끝에 남은 빈 줄을 정리한다. 끝의 줄바꿈은 원래대로.
+    while (out.length > 0 && isBlank(out.at(-1))) out.pop();
+    return out.length > 0 && source.endsWith("\n") ? `${out.join("\n")}\n` : out.join("\n");
+  }
+
   // 팀즈·카톡에 붙여 넣을 글: 제목, (내 메모), 한 줄, 주소.
   function shareText({ title, url, insight, memo = "" }) {
     return [oneSpace(String(title ?? "")), oneSpace(String(memo ?? "")), oneLineOf(insight), url].filter(Boolean).join("\n");
@@ -478,5 +600,6 @@
     oneLineOf,
     shareText,
     relatedNotes,
+    keepRealQuotes,
   };
 })();

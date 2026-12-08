@@ -305,6 +305,14 @@ header {
   border-left: 3px solid var(--line);
   color: var(--muted);
 }
+/* 인사이트의 "기억할 문장": 원문의 문장은 본문 색으로, 그 아래 번역은 흐리게 */
+.answer blockquote > p:first-child {
+  color: var(--text);
+}
+.answer blockquote > p + p {
+  margin-top: -0.4em;
+  font-size: 0.93em;
+}
 .answer hr {
   border: 0;
   border-top: 1px solid var(--line);

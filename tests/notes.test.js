@@ -341,6 +341,58 @@ test("관련 글: 같은 주소의 노트, 링크로 쓸 수 없는 이름, 태�
   assert.deepEqual(relatedNotes(notes, []), []);
 });
 
+// ---------- 기억할 문장: 원문에 그대로 있는 인용만 남긴다 ----------
+
+const { keepRealQuotes } = globalThis.__dualtrNotes;
+const SOURCE = "Pipes are fine. The solution to a bad guy with an LLM is a good guy with an LLM.\nGet in losers, we’re building **AI**. 작업을 쪼개는 목적은 주의력을 관리하는 데 가까워 보임.";
+const head = "## 한 줄\n요점.\n\n## 인사이트\n- **주장이다**: 까닭.\n\n## 기억할 문장\n";
+
+test("인용: 원문에 그대로 있는 문장만 남기고, 번역은 그 아래 문단으로 붙인다", () => {
+  const answer = `${head}> The solution to a bad guy with an LLM is a good guy with an LLM.\n> (나쁜 놈의 LLM은 좋은 놈의 LLM으로 막는다.)\n\n> Models will solve alignment by themselves.\n> (모델이 정렬 문제를 스스로 풀 것이다.)\n`;
+  assert.equal(keepRealQuotes(answer, SOURCE), `${head}> The solution to a bad guy with an LLM is a good guy with an LLM.\n>\n> (나쁜 놈의 LLM은 좋은 놈의 LLM으로 막는다.)\n`);
+});
+test("인용: 따옴표, 문장 부호, 강조 표시, 빈칸이 달라도 낱말이 같으면 같은 문장이다", () => {
+  const answer = `${head}> "Get in losers, we're building AI."\n> 작업을 쪼개는  목적은 주의력을 관리하는 데 가까워 보임\n`;
+  assert.equal(keepRealQuotes(answer, SOURCE), `${head}> "Get in losers, we're building AI."\n\n> 작업을 쪼개는  목적은 주의력을 관리하는 데 가까워 보임\n`);
+});
+test("인용: 번역을 > 없이 다음 줄에 적었거나 같은 줄 끝에 적었어도 받는다", () => {
+  const plain = `${head}> Get in losers, we’re building AI.\n(타라, 우리는 AI 를 만든다.)\n\n> Pipes are fine. (파이프는 멀쩡하다.)\n`;
+  assert.equal(keepRealQuotes(plain, SOURCE), `${head}> Get in losers, we’re building AI.\n>\n> (타라, 우리는 AI 를 만든다.)\n\n> Pipes are fine.\n>\n> (파이프는 멀쩡하다.)\n`);
+});
+test("인용: 줄임표로 이은 인용은 조각이 모두, 그 순서로 원문에 있어야 한다", () => {
+  assert.ok(keepRealQuotes(`${head}> Pipes are fine … a good guy with an LLM.\n`, SOURCE).includes("> Pipes are fine … a good guy with an LLM."));
+  assert.ok(!keepRealQuotes(`${head}> a good guy with an LLM … Pipes are fine.\n`, SOURCE).includes(">"));
+});
+test("인용: 다 지어낸 것이면 그 절의 제목도 뺀다. 너무 짧은 인용은 가릴 수 없으니 뺀다", () => {
+  const kept = "## 한 줄\n요점.\n\n## 인사이트\n- **주장이다**: 까닭.\n";
+  assert.equal(keepRealQuotes(`${head}> Nothing like this was written.\n> (그런 말은 없었다.)\n`, SOURCE), kept);
+  assert.equal(keepRealQuotes(`${head}> fine\n`, SOURCE), kept);
+  // 번역을 > 없이 적는 모델: 인용을 빼면 그 번역 줄도 함께 빠져야 한다.
+  assert.equal(keepRealQuotes(`${head}> Nothing like this was written.\n(그런 말은 없었다.)\n\n> Pipes are broken.\n(파이프가 고장났다.)\n`, SOURCE), kept);
+});
+test("인용: 인용이 없는 답, 코드 블록 안의 > 는 그대로 둔다", () => {
+  const plain = "## 한 줄\n요점.\n\n## 인사이트\n- **주장이다**: 까닭.\n";
+  assert.equal(keepRealQuotes(plain, SOURCE), plain);
+  const code = `${head}\`\`\`\n> not a quote\n\`\`\`\n`;
+  assert.equal(keepRealQuotes(code, SOURCE), code);
+  assert.equal(keepRealQuotes("", SOURCE), "");
+});
+test("인용: 줄 끝이 CRLF 인 답도 가린다", () => {
+  const answer = `${head}> Pipes are fine.\n> Made up sentence here.\n(지어낸 문장.)\n`.split("\n").join("\r\n");
+  assert.equal(keepRealQuotes(answer, SOURCE), `${head}> Pipes are fine.\n`);
+});
+test("인용: 한 번 거른 답을 다시 걸러도 그대로다", () => {
+  const answer = `${head}> Get in losers, we’re building AI.\n(타라.)\n> Pipes are fine.\n> Made up sentence here.\n\n끝말.\n`;
+  const once = keepRealQuotes(answer, SOURCE);
+  assert.equal(once, `${head}> Get in losers, we’re building AI.\n>\n> (타라.)\n\n> Pipes are fine.\n\n끝말.\n`);
+  assert.equal(keepRealQuotes(once, SOURCE), once);
+});
+test("인용: 거른 답을 노트에 넣어도 인용 모양이 남는다", async () => {
+  const insight = keepRealQuotes(`${head}> Get in losers, we’re building AI.\n> (타라.)\n`, SOURCE);
+  const note = buildNote({ ...BASIC, insight });
+  assert.ok(note.includes("## 기억할 문장\n> Get in losers, we’re building AI.\n>\n> (타라.)\n\n## 원문\n"), note);
+});
+
 test("같은 글을 가리는 열쇠: 글 안의 자리(#제목)는 떼고, 주소로 쓰이는 #/ 와 #! 는 남긴다", () => {
   const { noteKey } = globalThis.__dualtrNotes;
   assert.equal(noteKey("https://e.com/a#intro"), "https://e.com/a");

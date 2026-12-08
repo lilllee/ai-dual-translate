@@ -26,10 +26,12 @@ const keywordRequests = []; // 남길 때 키워드를 묻는 요청
 let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
 
 // 인사이트의 답. 노트에 들어가면 안 되는 것들을 일부러 섞었다: 태그, 그림, 위키링크, 나쁜 링크, 그려지는 코드 블록, 플러그인 명령.
+// 끝의 인용 둘 가운데 첫째만 첫 글(article.html)에 있는 문장이다. 둘째는 지어낸 것이고, 둘째 글에는 둘 다 없다.
 const INSIGHT = [
   '## 한 줄\n\n가짜 인사이트의 **요점**이다.\n\n## 인사이트\n\n- 기법: 첫째 <img src=x onerror="window.__xss=1"> ![추적](https://example.com/p.png)\n',
   "- 조심할 것: [[가짜 링크]] 와 [나쁜 링크](javascript:window.__xss=1)\n\n```mermaid\ngraph TD; A[<%* tp.x %>]\n",
-  "```\n\n- 해 볼 것: `= this.file.name` 을 돌려 본다\n",
+  "```\n\n- 해 볼 것: `= this.file.name` 을 돌려 본다\n\n## 기억할 문장\n\n",
+  '> "That short life surprises people who are used to background pages."\n(짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)\n\n> Workers never sleep at all.\n> (워커는 잠들지 않는다.)\n',
 ];
 
 const server = createServer((req, res) => {
@@ -54,7 +56,7 @@ const server = createServer((req, res) => {
       } else if (system.startsWith("You help a reader")) {
         const first = body.messages[1].content;
         readRequests.push({ body, first });
-        const insight = first.includes("Pull out what a reader should take away");
+        const insight = first.includes("Pull out the insights in this text");
         for (const chunk of insight ? INSIGHT : ["## 한 줄 요약\n\n가짜 요약."]) {
           if (res.destroyed) return;
           send(chunk);
@@ -142,7 +144,9 @@ try {
   await popup.close();
 
   const ra = await openInsight(a, urlA);
-  check("인사이트 탭이 열리고 답이 그려진다", (await ra.selected()) === "insight" && JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄", "인사이트"]), `${await ra.selected()} ${JSON.stringify(await ra.headings())}`);
+  check("인사이트 탭이 열리고 답이 그려진다", (await ra.selected()) === "insight" && JSON.stringify(await ra.headings()) === JSON.stringify(["한 줄", "인사이트", "기억할 문장"]), `${await ra.selected()} ${JSON.stringify(await ra.headings())}`);
+  const quotesA = await ra.q("[...root.querySelectorAll('.answer blockquote')].map((quote) => [...quote.querySelectorAll('p')].map((p) => p.textContent.trim()))");
+  check("원문에 있는 인용만 남고, 번역은 그 아래에 붙는다", JSON.stringify(quotesA) === JSON.stringify([['"That short life surprises people who are used to background pages."', "(짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)"]]), JSON.stringify(quotesA));
   const sent = readRequests.at(-1)?.first ?? "";
   check("인사이트 요청에 그 과제가 들어 있다", sent.includes("## 인사이트") && sent.includes("<article>"), sent.slice(-300));
 
@@ -213,6 +217,7 @@ try {
   check("남기면 파일 이름과 키워드를 보여 준다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드: LLM, AI-safety`, await saveState(ra));
   const noteA = await vault.read(FOLDER, fileA);
   check("노트는 머리말(주소, 날짜, 태그), 정리, 원문 순서다", noteA.startsWith(`---\nurl: "${urlA}"\nsaved: ${today}\ntags:\n  - LLM\n  - AI-safety\n---\n## 한 줄\n`) && noteA.includes("\n## 원문\n\n"), noteA.slice(0, 200));
+  check("노트에도 원문에 있는 인용만 들어간다", noteA.includes('\n## 기억할 문장\n\n> "That short life surprises people who are used to background pages."\n>\n> (짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)\n\n## 원문\n') && !noteA.includes("Workers never sleep"), noteA.slice(noteA.indexOf("## 기억할 문장"), noteA.indexOf("## 원문") + 8));
   const original = noteA.split("\n## 원문\n\n")[1] ?? "";
   check("원문 절에 글의 본문이 있다", original.includes("BODYMARK1") && original.includes("state has to live in storage"), original.slice(0, 200));
   const kept = ["\\<img", "\\![추적]", "\\[\\[가짜 링크]]", "[나쁜 링크\\](javascript:", "`​= this.file.name`"].filter((piece) => !noteA.includes(piece));
@@ -226,6 +231,7 @@ try {
   await step("[5] 둘째 글: 쌓인 키워드를 다시 쓴다", b);
   nextKeywords = "llm, RAG";
   const before = keywordRequests.length;
+  check("인용이 모두 원문에 없으면 그 절이 통째로 빠진다", JSON.stringify(await rb.headings()) === JSON.stringify(["한 줄", "인사이트"]) && (await rb.q("root.querySelectorAll('.answer blockquote').length")) === 0, JSON.stringify(await rb.headings()));
   check("단추 줄 위에 메모 칸이 있다", (await rb.q("root.querySelector('.savebar .memo')?.placeholder")) === "내 생각 한 줄 (노트에 함께 남습니다)", String(await rb.q("root.querySelector('.savebar .memo')?.placeholder")));
   await rb.memo("나중에 써먹자 ![x](https://example.com/p.png)");
   await rb.click(".save");

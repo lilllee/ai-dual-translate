@@ -37,14 +37,21 @@ test("제목 안의 치환 표시와 따옴표는 글자 그대로 들어간다"
   assert.ok(system.content.includes(title));
 });
 
-test("인사이트: 정해 준 소제목 두 개로 시킨다 (한국어)", () => {
+test("인사이트: 정해 준 소제목 세 개로 시킨다 (한국어)", () => {
   const [, user] = buildReadMessages({ mode: "insight", article: { title: "T", text: "본문", truncated: false } }, "Korean");
-  for (const heading of ["## 한 줄", "## 인사이트"]) assert.ok(user.content.includes(heading), heading);
+  for (const heading of ["## 한 줄", "## 인사이트", "## 기억할 문장"]) assert.ok(user.content.includes(heading), heading);
   // "해 볼 것" 절은 두지 않는다: 빼도 된다고 해도 모델은 절이 있으면 글마다 채운다.
-  assert.equal((user.content.match(/^## /gm) ?? []).length, 2, user.content);
+  assert.equal((user.content.match(/^## /gm) ?? []).length, 3, user.content);
   assert.ok(!user.content.includes("해 볼 것"));
   assert.ok(!user.content.includes("{{"));
   assert.ok(user.content.startsWith("<article>\nTitle: T\n\n본문\n</article>"));
+});
+test("인사이트: 인용은 원문 그대로 적게 하고, 번역할 언어가 아니면 그 언어로 옮긴 것을 붙이게 한다", () => {
+  const ask = (language) => buildReadMessages({ mode: "insight", article: { title: "T", text: "x", truncated: false } }, language)[1].content;
+  assert.ok(ask("Korean").includes("If a sentence is not in Korean, put its Korean translation on the next line"), ask("Korean"));
+  assert.ok(ask("German").includes("If a sentence is not in German, put its German translation on the next line"));
+  assert.ok(ask("German").includes("## Worth quoting"));
+  assert.ok(ask("Korean").includes("exactly as written"));
 });
 test("인사이트: 목록에 없는 언어는 영어 소제목을 주고 옮기게 한다", () => {
   const [, user] = buildReadMessages({ mode: "insight", article: { title: "T", text: "x", truncated: false } }, "German");
