@@ -680,11 +680,14 @@ try {
     })()`);
     await waitFor("번역 멈춤", async () => (await badge(sTab)) === "!", 20000).catch(() => {});
     check("번역 모델이 닿지 않는 서버면 번역이 멈춘다", (await badge(sTab)) === "!" && (await toast()), `${await badge(sTab)} ${await toast()}`);
+    // 이어졌다가 꺼진 서버에 막혀 다시 멈추면 안내가 새로 만들어진다. 그래서 "같은 안내가 그대로 남아 있는지"를 본다.
+    await s.eval("(document.querySelector('.dualtr-toast').dataset.mark = 'before', true)");
+    const sameToast = () => s.eval("document.querySelector('.dualtr-toast')?.dataset.mark === 'before'");
     await press("read");
     await pick("fake", "fake-mini");
     await savedAs("selectedRead", "fake", "fake-mini");
     await sleep(1500);
-    check("분석 모델을 바꿔도 멈춘 번역은 이어지지 않는다", (await badge(sTab)) === "!" && (await toast()), `${await badge(sTab)} ${await toast()}`);
+    check("분석 모델을 바꿔도 멈춘 번역은 이어지지 않는다", (await badge(sTab)) === "!" && (await sameToast()), `${await badge(sTab)} ${await sameToast()}`);
     await press("translate");
     await pick("fake", "fake-gpt");
     await savedAs("selected", "fake", "fake-gpt");
@@ -710,13 +713,6 @@ try {
     check("목록이 오기 전에 분석 줄을 눌렀다", early === "확인 중…", String(early));
     check("늦게 온 목록도 눌린 쪽(분석)의 선택을 표시한다", (await roles())?.pressed === "read" && same(await checked(), ["fake/fake-mini*"]), `${JSON.stringify(await roles())} ${JSON.stringify(await checked())}`);
 
-    // 분석 모델을 아직 고르지 않았을 때
-    await popup2.close().catch(() => {});
-    await store({ selected: { serverId: "fake", model: "fake-gpt" }, selectedRead: { serverId: "fake", model: "" } });
-    popup2 = await openPage(popupUrl(sTab));
-    await listReady();
-    check("고른 분석 모델이 없으면 줄에 — 가 보인다", same(await roles(), { pressed: "translate", translate: "fake-gpt", read: "—" }), JSON.stringify(await roles()));
-
     // 모델 이름이 길어도 두 줄은 팝업 너비 안에 있다 (이름은 말줄임으로 줄인다)
     await popup2.close().catch(() => {});
     const longName = "a-model-with-a-very-long-name-that-does-not-fit-in-the-popup-2026-12";
@@ -731,14 +727,18 @@ try {
       return { read: document.querySelector('#roles [data-role=read] .role-model').textContent, over: rows.map((r) => Math.round(r.right - inner)) };
     })()`);
     check("긴 모델 이름도 두 줄이 팝업 너비를 넘지 않는다", fit?.read === longName && fit.over.every((px) => px <= 0), JSON.stringify(fit));
-    await store({ selected: { serverId: "fake", model: "fake-gpt" }, selectedRead: { serverId: "fake", model: "" } }); // 아래: 분석 모델이 없을 때의 패널
     await popup2.close().catch(() => {});
     await s.close();
 
+    // 모델을 아직 하나도 고르지 않았을 때 (새로 설치, "기본값으로"): 아무것도 고르지 않은 채 저장된 설정
+    await store({ selected: { serverId: "fake", model: "" }, selectedRead: { serverId: "fake", model: "" } });
     const nUrl = origin + "/article.html?nomodel";
     const np = await openPage(nUrl);
     const nr = reader(np);
     current = np;
+    popup2 = await openPage(popupUrl(await tabIdOf(nUrl)));
+    await listReady();
+    check("고른 모델이 없으면 두 줄에 — 가 보이고 선택 표시가 없다", same(await roles(), { pressed: "translate", translate: "—", read: "—" }) && same(await checked(), []), `${JSON.stringify(await roles())} ${JSON.stringify(await checked())}`);
     await np.front();
     await forget();
     const beforeNoModel = readRequests.length;
@@ -746,7 +746,21 @@ try {
     await waitFor("패널", () => nr.isOpen(), 10000);
     await waitFor("오류 안내", () => nr.q("!!root.querySelector('.error')"), 10000).catch(() => {});
     const noModelText = await nr.q("root.querySelector('.error p')?.textContent ?? null");
-    check("분석 모델이 없으면 모델을 고르라고 알리고 요청을 보내지 않는다", /모델을 고르지 않았습니다/.test(noModelText ?? "") && readRequests.length === beforeNoModel, `${noModelText} / 요청 ${readRequests.length - beforeNoModel}건`);
+    check("고른 모델이 없으면 모델을 고르라고 알리고 요청을 보내지 않는다", /모델을 고르지 않았습니다/.test(noModelText ?? "") && readRequests.length === beforeNoModel, `${noModelText} / 요청 ${readRequests.length - beforeNoModel}건`);
+    // 팝업에서 전처럼 모델을 한 번 고르면 번역뿐 아니라 요약도 그 모델로 된다 (분석 모델을 따로 고르지 않아도)
+    await pick("fake", "fake-gpt");
+    await savedAs("selected", "fake", "fake-gpt");
+    const afterFirstPick = await stored();
+    check(
+      "처음 모델을 한 번 고르면 분석 모델도 그 모델이 된다",
+      isChoice(afterFirstPick?.selectedRead, "fake", "fake-gpt") && same(await roles(), { pressed: "translate", translate: "fake-gpt", read: "fake-gpt" }),
+      `${JSON.stringify(afterFirstPick?.selectedRead)} ${JSON.stringify(await roles())}`,
+    );
+    await nr.click(".retry");
+    await waitFor("다시 시도 요청", () => readRequests.length > beforeNoModel, 10000).catch(() => {});
+    await nr.done();
+    check("그 뒤 '다시 시도'를 누르면 고른 모델로 요약한다", readRequests[beforeNoModel]?.body.model === "fake-gpt" && !(await nr.q("!!root.querySelector('.error')")), `${readRequests[beforeNoModel]?.body.model} ${await nr.text()}`);
+    await popup2.close().catch(() => {});
     await np.close();
     await selectModel("fake", "fake-gpt"); // 뒤 단계가 기대는 설정으로 되돌린다
   }

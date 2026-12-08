@@ -47,6 +47,7 @@ Instead of copying the URL into a chatbot:
 A panel opens on the right. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). The answer appears as it is written.
 You can ask follow-up questions in the panel. `Esc` closes it.
 The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
+Summaries, analysis and insights are written by the **Analysis** model picked in the popup (it can differ from the translation model: see "Translation model and analysis model" below). Its name is shown at the top of the panel.
 
 **Insights** pulls out what you would want to remember later: one line, three or four insights, and a sentence worth quoting. It is not a summary: instead of shortening what the text says, it picks what is not obvious, what goes against a common assumption, and what you can carry over to your own work, and the bold start of each bullet is a claim rather than a topic ("Attention is the bottleneck", not "Bottleneck"). The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
 **Worth quoting** is one or two sentences copied from the text as written, with a translation underneath. The extension checks each one against the article and removes any that is not there word for word (made up or reworded by the model), in the panel and in the note. A quote can therefore disappear once the answer has finished.

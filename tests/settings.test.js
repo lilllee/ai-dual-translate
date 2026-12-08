@@ -169,7 +169,17 @@ test("분석 모델의 서버가 사라졌으면 번역 모델을 따른다", ()
 test("분석 모델 값이 망가졌으면 정리한다", () => {
   const base = { servers: [server(), server({ id: "big" })], selected: { serverId: "proxy", model: "gpt-x" } };
   assert.deepEqual(normalizeSettings({ ...base, selectedRead: "big" }).selectedRead, { serverId: "proxy", model: "gpt-x" });
-  assert.deepEqual(normalizeSettings({ ...base, selectedRead: { serverId: "big", model: 7 } }).selectedRead, { serverId: "big", model: "" });
+  assert.deepEqual(normalizeSettings({ ...base, selectedRead: { serverId: "big", model: 7 } }).selectedRead, { serverId: "proxy", model: "gpt-x" });
+});
+
+// 모델을 하나도 고르지 않은 채(새로 설치, "기본값으로")로 설정이 저장되면 분석 모델이 빈 값으로 남는다.
+// 그 뒤 팝업에서 모델을 한 번 고르면 번역뿐 아니라 요약도 되어야 한다.
+test("분석 모델이 비어 있으면 고른 적이 없는 것이다: 번역 모델을 따른다", () => {
+  const first = normalizeSettings({ servers: [server()], selected: { serverId: "proxy", model: "" } });
+  assert.deepEqual(first.selectedRead, { serverId: "proxy", model: "" });
+  const picked = normalizeSettings({ ...first, selected: { serverId: "proxy", model: "gpt-x" } }); // 팝업에서 번역 모델을 골랐다
+  assert.deepEqual(picked.selectedRead, { serverId: "proxy", model: "gpt-x" });
+  assert.equal(resolveReadService(picked, REQUEST).model, "gpt-x");
 });
 
 test("기본값에도 분석 모델이 있고 번역 모델과 같다", () => {
@@ -232,12 +242,8 @@ test("분석 요청은 분석 모델의 서버·키·추가 값으로 간다", (
   assert.equal(resolveService(settings, REQUEST).apiUrl, "http://127.0.0.1:8317/v1/chat/completions");
 });
 
-test("분석 모델을 고르지 않았으면 NO_MODEL", () => {
-  const settings = normalizeSettings({
-    servers: [server()],
-    selected: { serverId: "proxy", model: "gpt-x" },
-    selectedRead: { serverId: "proxy", model: "" },
-  });
+test("모델을 하나도 고르지 않았으면 분석 요청도 NO_MODEL", () => {
+  const settings = normalizeSettings({ servers: [server()], selected: { serverId: "proxy", model: "" } });
   assert.throws(() => resolveReadService(settings, REQUEST), { code: "NO_MODEL" });
 });
 
