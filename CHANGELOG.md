@@ -2,6 +2,15 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.7.0 — 2026-12-08
+
+One model for translating, another for reading.
+
+- The popup now has two picks under **Model**: **Translation** (paragraph translation) and **Analysis** (summary, analysis, insights, follow-up questions, and the keywords asked when saving a note). Press a row, then pick a model from the list below. The popup opens with **Translation** pressed, so picking from the list right away works as before.
+- After updating, both are the model you had picked. Changing one does not change the other.
+- Requests at once (per server) follows the translation model's server. A tab paused after a server error resumes only when the translation model changes.
+- **Test connection** tries the translation model picked on that server, or the analysis model if only that one is picked there.
+
 ## 0.6.0 — 2026-12-04
 
 Insights that are insights, and quotes checked against the article.

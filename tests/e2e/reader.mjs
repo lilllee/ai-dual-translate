@@ -24,6 +24,7 @@ function check(name, ok, detail = "") {
 const PAGES = ["article.html", "article-div.html", "article-frame.html", "article-old.html", "empty.html"];
 const readRequests = []; // 읽기 패널이 보낸 요청
 const translateRequests = [];
+let modelsDelayMs = 0; // 모델 목록을 늦게 보내 볼 때만 올린다 (팝업이 목록을 받기 전의 모습을 보려고)
 
 // 일부러 Markdown 한가운데서 끊어 보낸다 (쓰는 도중의 화면도 깨지지 않아야 한다).
 const answerChunks = (mode, model, n) => [
@@ -41,8 +42,10 @@ const answerChunks = (mode, model, n) => [
 const server = createServer((req, res) => {
   const path = req.url.split("?")[0];
   if (path === "/v1/models") {
-    res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ object: "list", data: [{ id: "fake-gpt" }, { id: "fake-mini" }] }));
+    return setTimeout(() => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ object: "list", data: [{ id: "fake-gpt" }, { id: "fake-mini" }] }));
+    }, modelsDelayMs);
   }
   if (path === "/v1/chat/completions") {
     let raw = "";
@@ -119,7 +122,7 @@ let exitCode = 1;
 let current = null; // 중단됐을 때 상태를 볼 페이지
 try {
   browser = await launch({ initialUrl: origin + "/article.html?early" });
-  const { cdp, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl } = browser;
+  const { cdp, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, badge } = browser;
   console.log(`브라우저: ${browser.product}`);
 
   const servers = [
@@ -600,12 +603,160 @@ try {
   check("모델 이름도 바뀐다", (await xr.q("root.querySelector('.model').textContent")) === "fake-mini");
   await x.close();
 
-  // ===== [12] 실제 모델 =====
+  // ===== [12] 번역 모델과 분석 모델을 따로 =====
+  // 문단 번역은 번역 모델(selected)로, 읽기 패널은 분석 모델(selectedRead)로 간다. 팝업의 두 줄에서 따로 고른다.
+  {
+    const twin = { id: "twin", name: "쌍둥이", baseUrl: origin + "/v1", apiKey: "test-key", body: {}, models: ["fake-gpt", "fake-mini"] };
+    const splitServers = [...servers, twin]; // 같은 이름의 모델이 두 서버에 있다
+    const store = (settings) => cdp.evaluate(worker, `chrome.storage.local.set({ settings: ${JSON.stringify({ servers: splitServers, ...settings })} })`);
+    const stored = () => cdp.evaluate(worker, "chrome.storage.local.get('settings').then((s) => s.settings)");
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const isChoice = (value, serverId, model) => value?.serverId === serverId && value?.model === model; // 저장소는 키 순서를 바꿔 돌려준다
+
+    const sUrl = origin + "/article.html?split";
+    const s = await openPage(sUrl);
+    const sr = reader(s);
+    await step("[12] 번역 모델과 분석 모델을 따로 고른다", s);
+    await store({ selected: { serverId: "fake", model: "fake-gpt" }, selectedRead: { serverId: "fake", model: "fake-mini" } });
+    await forget(); // 같은 글의 번역과 요약을 앞에서 받아 뒀다
+    const sTab = await clickAction(sUrl);
+    await waitFor("번역", () => s.eval("/가짜 번역/.test(document.querySelector('#b1 .dualtr-wrapper:not(.dualtr-loading)')?.textContent ?? '')"), 20000).catch(() => {});
+    check("문단 번역은 번역 모델로 간다", translateRequests.at(-1)?.model === "fake-gpt", String(translateRequests.at(-1)?.model));
+    await command("summarize-page", sUrl);
+    await waitFor("패널", () => sr.isOpen(), 10000);
+    await sr.done();
+    check(
+      "요약은 분석 모델로 가고, 패널에 그 모델 이름이 보인다",
+      readRequests.at(-1)?.body.model === "fake-mini" && (await sr.q("root.querySelector('.model').textContent")) === "fake-mini",
+      `${readRequests.at(-1)?.body.model} / ${await sr.q("root.querySelector('.model').textContent")}`,
+    );
+
+    // 팝업의 두 줄
+    let popup2 = await openPage(popupUrl(sTab));
+    const roles = () =>
+      popup2.eval(`(() => {
+        const text = (role) => document.querySelector('#roles [data-role=' + role + '] .role-model')?.textContent ?? null;
+        return { pressed: document.querySelector('#roles [aria-pressed=true]')?.dataset.role ?? null, translate: text('translate'), read: text('read') };
+      })()`);
+    const radios = () => popup2.eval(`[...document.querySelectorAll('input[name=model]')].map((r) => r.dataset.server + '/' + r.value + (r.checked ? '*' : ''))`);
+    const checked = async () => ((await radios()) || []).filter((entry) => entry.endsWith("*"));
+    const serverStatus = (id) => popup2.eval(`document.querySelector('[data-server=${id}] .status')?.textContent ?? null`);
+    const press = (role) => popup2.eval(`(document.querySelector('#roles [data-role=${role}]')?.click(), true)`);
+    const pick = (serverId, model) => popup2.eval(`(document.querySelector('input[name=model][data-server="${serverId}"][value="${model}"]')?.click(), true)`);
+    const listReady = () => waitFor("팝업 모델 목록", async () => (await serverStatus("twin")) === "연결됨", 15000).catch(() => {});
+    const savedAs = (key, serverId, model) =>
+      waitFor("선택 저장", async () => isChoice((await stored())?.[key], serverId, model), 5000).catch(() => {});
+    const toast = () => s.eval("!!document.querySelector('.dualtr-toast')");
+
+    await listReady();
+    check("팝업에 두 줄이 있고, 번역 쪽이 눌려 있다", same(await roles(), { pressed: "translate", translate: "fake-gpt", read: "fake-mini" }), JSON.stringify(await roles()));
+    check("선택 표시는 번역 모델 하나에만 붙는다 (같은 이름의 다른 서버 모델에는 없다)", same(await checked(), ["fake/fake-gpt*"]), JSON.stringify(await checked()));
+    await press("read");
+    check("분석 줄을 누르면 목록이 분석 모델을 보여 준다", (await roles())?.pressed === "read" && same(await checked(), ["fake/fake-mini*"]), `${JSON.stringify(await roles())} ${JSON.stringify(await checked())}`);
+
+    await pick("dead", "ghost-model");
+    await savedAs("selectedRead", "dead", "ghost-model");
+    const afterRead = await stored();
+    check(
+      "분석 줄이 눌린 채 모델을 고르면 분석 모델만 바뀐다",
+      isChoice(afterRead?.selectedRead, "dead", "ghost-model") && isChoice(afterRead?.selected, "fake", "fake-gpt") && (await roles())?.read === "ghost-model",
+      `${JSON.stringify(afterRead?.selected)} ${JSON.stringify(afterRead?.selectedRead)} ${JSON.stringify(await roles())}`,
+    );
+    await sleep(1000);
+    check("분석 모델을 바꿔도 번역 중인 탭은 그대로다", (await badge(sTab)) === "ON" && !(await toast()), `${await badge(sTab)} ${await toast()}`);
+
+    // 번역 모델을 닿지 않는 서버로 바꾸면 멈춘다. 그 뒤 분석 모델을 바꿔도 멈춘 번역은 이어지지 않는다.
+    await press("translate");
+    await pick("dead", "ghost-model");
+    await savedAs("selected", "dead", "ghost-model");
+    await s.front();
+    await s.eval(`(() => {
+      const el = document.createElement('p');
+      el.id = 'after-switch';
+      el.textContent = 'A sentence added after the reader switched to a server that is turned off.';
+      document.querySelector('article').prepend(el);
+      el.scrollIntoView();
+      return true;
+    })()`);
+    await waitFor("번역 멈춤", async () => (await badge(sTab)) === "!", 20000).catch(() => {});
+    check("번역 모델이 닿지 않는 서버면 번역이 멈춘다", (await badge(sTab)) === "!" && (await toast()), `${await badge(sTab)} ${await toast()}`);
+    await press("read");
+    await pick("fake", "fake-mini");
+    await savedAs("selectedRead", "fake", "fake-mini");
+    await sleep(1500);
+    check("분석 모델을 바꿔도 멈춘 번역은 이어지지 않는다", (await badge(sTab)) === "!" && (await toast()), `${await badge(sTab)} ${await toast()}`);
+    await press("translate");
+    await pick("fake", "fake-gpt");
+    await savedAs("selected", "fake", "fake-gpt");
+    await s.front();
+    await waitFor("이어서 번역", () => s.eval("/가짜 번역/.test(document.querySelector('#after-switch .dualtr-wrapper:not(.dualtr-loading)')?.textContent ?? '')"), 20000).catch(() => {});
+    check("번역 모델을 바꾸면 이어서 번역한다", (await badge(sTab)) === "ON" && !(await toast()), `${await badge(sTab)} ${await toast()}`);
+
+    // 팝업을 다시 열면 늘 번역 쪽이 눌려 있다 (전처럼 목록에서 바로 누르면 번역 모델이 바뀐다)
+    await press("read");
+    await popup2.close().catch(() => {});
+    popup2 = await openPage(popupUrl(sTab));
+    await listReady();
+    check("분석을 눌러 둔 채 닫았다 열어도 번역 쪽이 눌려 있다", (await roles())?.pressed === "translate" && same(await checked(), ["fake/fake-gpt*"]), `${JSON.stringify(await roles())} ${JSON.stringify(await checked())}`);
+
+    // 모델 목록이 오기 전에 분석 줄을 눌렀을 때: 목록이 온 뒤에 다시 그린 목록도 분석 모델을 표시한다
+    await popup2.close().catch(() => {});
+    modelsDelayMs = 2500;
+    popup2 = await openPage(popupUrl(sTab));
+    await press("read");
+    const early = await serverStatus("twin");
+    await listReady();
+    modelsDelayMs = 0;
+    check("목록이 오기 전에 분석 줄을 눌렀다", early === "확인 중…", String(early));
+    check("늦게 온 목록도 눌린 쪽(분석)의 선택을 표시한다", (await roles())?.pressed === "read" && same(await checked(), ["fake/fake-mini*"]), `${JSON.stringify(await roles())} ${JSON.stringify(await checked())}`);
+
+    // 분석 모델을 아직 고르지 않았을 때
+    await popup2.close().catch(() => {});
+    await store({ selected: { serverId: "fake", model: "fake-gpt" }, selectedRead: { serverId: "fake", model: "" } });
+    popup2 = await openPage(popupUrl(sTab));
+    await listReady();
+    check("고른 분석 모델이 없으면 줄에 — 가 보인다", same(await roles(), { pressed: "translate", translate: "fake-gpt", read: "—" }), JSON.stringify(await roles()));
+
+    // 모델 이름이 길어도 두 줄은 팝업 너비 안에 있다 (이름은 말줄임으로 줄인다)
+    await popup2.close().catch(() => {});
+    const longName = "a-model-with-a-very-long-name-that-does-not-fit-in-the-popup-2026-12";
+    await store({ selected: { serverId: "fake", model: "fake-gpt" }, selectedRead: { serverId: "fake", model: longName } });
+    popup2 = await openPage(popupUrl(sTab));
+    await listReady();
+    const fit = await popup2.eval(`(() => {
+      const body = document.body.getBoundingClientRect();
+      const rows = [...document.querySelectorAll('#roles button')].map((b) => b.getBoundingClientRect());
+      const style = getComputedStyle(document.body);
+      const inner = body.right - parseFloat(style.paddingRight);
+      return { read: document.querySelector('#roles [data-role=read] .role-model').textContent, over: rows.map((r) => Math.round(r.right - inner)) };
+    })()`);
+    check("긴 모델 이름도 두 줄이 팝업 너비를 넘지 않는다", fit?.read === longName && fit.over.every((px) => px <= 0), JSON.stringify(fit));
+    await store({ selected: { serverId: "fake", model: "fake-gpt" }, selectedRead: { serverId: "fake", model: "" } }); // 아래: 분석 모델이 없을 때의 패널
+    await popup2.close().catch(() => {});
+    await s.close();
+
+    const nUrl = origin + "/article.html?nomodel";
+    const np = await openPage(nUrl);
+    const nr = reader(np);
+    current = np;
+    await np.front();
+    await forget();
+    const beforeNoModel = readRequests.length;
+    await command("summarize-page", nUrl);
+    await waitFor("패널", () => nr.isOpen(), 10000);
+    await waitFor("오류 안내", () => nr.q("!!root.querySelector('.error')"), 10000).catch(() => {});
+    const noModelText = await nr.q("root.querySelector('.error p')?.textContent ?? null");
+    check("분석 모델이 없으면 모델을 고르라고 알리고 요청을 보내지 않는다", /모델을 고르지 않았습니다/.test(noModelText ?? "") && readRequests.length === beforeNoModel, `${noModelText} / 요청 ${readRequests.length - beforeNoModel}건`);
+    await np.close();
+    await selectModel("fake", "fake-gpt"); // 뒤 단계가 기대는 설정으로 되돌린다
+  }
+
+  // ===== [13] 실제 모델 =====
   if (REAL) {
     const realUrl = origin + "/article.html?real";
     const real = await openPage(realUrl);
     const rr = reader(real);
-    await step(`[12] 실제 모델로 요약·분석 (${REAL.models[0]})`, real);
+    await step(`[13] 실제 모델로 요약·분석 (${REAL.models[0]})`, real);
     await selectModel(REAL.id, REAL.models[0]);
     for (const [name, mode] of [["요약", "summary"], ["분석", "analysis"]]) {
       const started = Date.now();
@@ -622,7 +773,7 @@ try {
     }
     await real.close();
   } else {
-    console.log("\n[12] 실제 모델: config.local.json 이 없어 건너뜁니다.");
+    console.log("\n[13] 실제 모델: config.local.json 이 없어 건너뜁니다.");
   }
 
   console.log(failures.length ? `\n실패 ${failures.length}건:\n - ${failures.join("\n - ")}` : "\n모든 항목 통과");

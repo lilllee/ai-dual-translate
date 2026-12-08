@@ -29,7 +29,7 @@ To update: `git pull`, then press the reload button on the extensions page. Ther
 
 ## Use
 
-1. Click the icon → pick a model
+1. Click the icon → pick a model (translation and analysis can use different models: see "Translation model and analysis model" below)
 2. **Translate this tab** (or `Alt+A`)
 
 Only paragraphs on screen are translated. It continues as you scroll. Menus, buttons and code are left alone. Paragraphs already in your language are skipped.
@@ -107,6 +107,14 @@ The address and API key stay in this browser.
 
 If the server answers HTTP 429 with a `Retry-After` header, the extension waits that long and tries once more (up to 10 seconds; longer waits are reported instead).
 
+### Translation model and analysis model
+
+Pick them separately in the two rows under **Model** in the popup. **Translation** is used for paragraph translation; **Analysis** for summary, analysis, insights, follow-up questions, and note keywords.
+Press a row, then pick a model from the list below. The popup opens with Translation pressed.
+
+They start out the same. Pick them separately to translate with a fast model and read with a larger one.
+Requests at once follows the translation model's server. A translation paused after a server error resumes only when the translation model changes.
+
 ### Ollama
 
 Ollama refuses requests from browser extensions unless you allow them. The model list loads, but translation fails with HTTP 403.
@@ -155,6 +163,7 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - Translations and the first summary / analysis of an article are kept in the browser's memory (`chrome.storage.session`) so the same text is not sent twice. They are not written to disk and are gone when the browser closes.
 - One thing is written to disk: when you have chosen a folder and press **Save to Obsidian**, a note (address, keywords, insights, original text) is written into that folder's subfolder. Nothing is written unless you press it.
 - To pick keywords when saving, the article title, the insights and the keyword names already in that folder are sent to the server you configured.
+- If the translation model and the analysis model are on different servers, paragraphs go to the translation model's server, and the article text for summaries, analysis and insights, as well as the keyword request, go to the analysis model's server.
 - The page title is sent along with the paragraphs, as context for the translation.
 - It asks for access to all sites because it has to read and write on whatever page you translate or summarize. Nothing about a page is read or sent until you turn it on there.
 
@@ -188,7 +197,7 @@ lib/ai-client.js     chat/completions
 lib/prompts.js       prompts
 lib/cache.js         remembers translations and answers until the browser closes
 lib/render.js        answer (Markdown) → HTML
-lib/settings.js      servers, model, language
+lib/settings.js      servers, translation and analysis models, language
 lib/vault.js         reads and writes notes in the chosen folder
 popup/  options/     screens
 vendor/words/        @pierre/words core (Markdown renderer, WASM)

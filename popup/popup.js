@@ -1,4 +1,4 @@
-// 아이콘을 누르면 뜨는 화면: 이 탭의 번역을 켜고 끄고, 번역에 쓸 모델을 고른다.
+// 아이콘을 누르면 뜨는 화면: 이 탭의 번역을 켜고 끄고, 번역 모델과 분석 모델을 고른다.
 import { fetchModels, loadSettings, saveSettings } from "../lib/settings.js";
 import "../content/i18n.js"; // 화면 문구
 
@@ -9,6 +9,17 @@ const toggleButton = document.querySelector("#toggle");
 const note = document.querySelector("#note");
 const redoButton = document.querySelector("#redo");
 const serverList = document.querySelector("#servers");
+const roleButtons = [...document.querySelectorAll("#roles button")];
+
+// 모델 선택은 둘이다: 번역(문단 번역)과 분석(요약·분석·인사이트·이어 묻기·노트의 키워드).
+// 눌린 쪽의 선택을 아래 목록이 보여 주고 바꾼다. key 는 설정에서 그 선택이 든 자리.
+const ROLES = {
+  translate: { key: "selected", hint: () => t("roleTranslateHint") },
+  read: { key: "selectedRead", hint: () => t("roleReadHint") },
+};
+let role = "translate"; // 열면 늘 번역 쪽이다: 전처럼 목록에서 바로 누르면 번역 모델이 바뀐다
+const chosen = (which = role) => settings[ROLES[which].key];
+const isChosen = (serverId, model) => chosen().serverId === serverId && chosen().model === model;
 
 let settings;
 // 주소에 tabId 가 있으면 그 탭을 다룬다 (자동 검사에서 팝업을 일반 탭으로 열 때 쓴다).
@@ -41,7 +52,28 @@ for (const mode of ["summary", "analysis", "insight"]) {
 
 showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
 settings = await loadSettings();
+showRoles();
+for (const button of roleButtons) {
+  button.addEventListener("click", () => {
+    role = button.dataset.role;
+    showRoles();
+  });
+}
 settings.servers.forEach(renderServer);
+
+// 두 줄(어느 쪽이 눌렸는지, 쪽마다 고른 모델)과 목록의 선택 표시를 지금 설정에 맞춘다. 서버에 다시 묻지 않는다.
+function showRoles() {
+  for (const button of roleButtons) {
+    const which = button.dataset.role;
+    const { serverId, model } = chosen(which);
+    const hint = ROLES[which].hint();
+    const server = settings.servers.find((entry) => entry.id === serverId);
+    button.setAttribute("aria-pressed", String(which === role));
+    button.querySelector(".role-model").textContent = model || "—";
+    button.title = model ? `${hint}\n${server?.name ?? serverId} · ${model}` : hint;
+  }
+  for (const radio of serverList.querySelectorAll("input[name=model]")) radio.checked = isChosen(radio.dataset.server, radio.value);
+}
 
 function showState(state) {
   toggleButton.disabled = !state.available;
@@ -72,10 +104,11 @@ function renderServer(server) {
   box.append(header, models);
   serverList.append(box);
 
-  // 서버에 닿지 않아도, 지금 고른 모델은 목록에 보여야 한다.
+  // 서버에 닿지 않아도, 지금 고른 모델(번역 쪽이든 분석 쪽이든)은 목록에 보여야 한다.
   const known = [...server.models];
-  if (settings.selected.serverId === server.id && settings.selected.model && !known.includes(settings.selected.model)) {
-    known.unshift(settings.selected.model);
+  for (const which of Object.keys(ROLES)) {
+    const { serverId, model } = chosen(which);
+    if (serverId === server.id && model && !known.includes(model)) known.unshift(model);
   }
   renderModels(models, server, known);
 
@@ -108,16 +141,20 @@ function renderModels(container, server, models) {
     radio.name = "model";
     radio.value = model;
     radio.dataset.server = server.id;
-    radio.checked = settings.selected.serverId === server.id && settings.selected.model === model;
+    radio.checked = isChosen(server.id, model); // 그리는 순간에 눌려 있는 쪽의 선택 (목록은 서버가 답한 뒤에 다시 그려진다)
     radio.addEventListener("change", () => select(server.id, model));
     label.append(radio, model);
     container.append(label);
   }
 }
 
+// 눌려 있는 쪽의 선택만 바꾼다.
 async function select(serverId, model) {
-  settings = await saveSettings({ ...settings, selected: { serverId, model } });
-  // 서버 오류로 멈춰 있던 탭이면 새 모델로 이어서 번역한다.
+  const changed = role;
+  settings = await saveSettings({ ...settings, [ROLES[changed].key]: { serverId, model } });
+  showRoles();
+  if (changed !== "translate") return; // 분석 모델을 바꿔도 번역은 그대로다 (멈춘 탭도 이어지지 않는다)
+  // 서버 오류로 멈춰 있던 탭이면 새 번역 모델로 이어서 번역한다.
   await chrome.runtime.sendMessage({ type: "dualtr:modelChanged", tabId });
   showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
 }

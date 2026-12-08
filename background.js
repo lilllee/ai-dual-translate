@@ -1,14 +1,14 @@
 // service worker: 탭의 번역을 켜고 끄고, 번역 요청을 대신 보낸다.
 // (페이지의 CORS/CSP를 피하려고 fetch는 여기서 한다.)
 // 켜기·끄기·멈춤·재개는 탭의 모든 프레임에 함께 알린다.
-// 아이콘을 누르면 팝업(popup/)이 뜬다: 거기서 켜고 끄고, 번역에 쓸 모델을 고른다. 단축키는 팝업 없이 바로 켜고 끈다.
+// 아이콘을 누르면 팝업(popup/)이 뜬다: 거기서 켜고 끄고, 번역 모델과 분석 모델을 고른다. 단축키는 팝업 없이 바로 켜고 끈다.
 import { CONFIG } from "./lib/config.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { renderMarkdown } from "./lib/render.js";
 import { buildKeywordMessages, buildReadMessages } from "./lib/prompts.js";
 import { getVaultHandle, permissionOf, saveArticleNote } from "./lib/vault.js";
-import { batchFor, loadSettings, resolveService, targetLanguageOf } from "./lib/settings.js";
+import { batchFor, loadSettings, resolveReadService, resolveService, targetLanguageOf } from "./lib/settings.js";
 import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
 
@@ -148,8 +148,10 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (request) => {
     if (request?.type !== "start") return;
     try {
+      // 요약·분석·인사이트·이어 묻기는 분석 모델로 묻는다 (문단 번역에 쓰는 번역 모델과 따로 고른다).
+      // 요청마다 설정을 읽으므로, 대화 도중에 분석 모델을 바꾸면 이어 묻는 질문부터 새 모델이 답한다.
       const settings = await loadSettings();
-      const service = { ...resolveService(settings), requestTimeoutMs: CONFIG.reader.requestTimeoutMs };
+      const service = { ...resolveReadService(settings), requestTimeoutMs: CONFIG.reader.requestTimeoutMs };
       const language = targetLanguageOf(settings);
       post({ type: "model", model: service.model, language: language.code }); // 답을 어느 언어로 쓰는지도 알려 준다 (줄바꿈·글꼴)
       // 글의 첫 답(요약·분석)은 기억해 둔다: 같은 글을 다시 열면 모델에 묻지 않고 바로 보여 준다.
@@ -179,7 +181,7 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-// 팝업에서 고른 서버·모델, 설정 화면에서 고른 언어로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
+// 팝업에서 고른 번역 모델(서버·모델), 설정 화면에서 고른 언어로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
 // 기억하고 있는 문단은 서버에 다시 묻지 않는다 (새로고침, 같은 글을 다시 열 때).
 // title: 그 페이지의 제목. 번역의 문맥으로만 쓰인다.
 async function translate(texts, { title } = {}) {
@@ -302,10 +304,10 @@ async function saveNote({ url, article, insight, memo, overwrite }) {
     // 권한을 묻는 물음은 여기서 띄울 수 없다: 설정 화면에서 사용자가 눌러야 한다.
     if ((await permissionOf(root)) !== "granted") return { ok: false, code: "NEEDS_PERMISSION" };
     const settings = await loadSettings();
-    // 키워드는 그때 고른 서버·모델로 묻는다. 모델을 고르지 않았으면 여기서 던지고, 노트는 키워드 없이 남는다.
+    // 키워드는 그때 고른 분석 모델로 묻는다. 모델을 고르지 않았으면 여기서 던지고, 노트는 키워드 없이 남는다.
     const askKeywords = (existing) =>
       chat(buildKeywordMessages({ title: article.title, insight, existing }), {
-        ...resolveService(settings),
+        ...resolveReadService(settings),
         requestTimeoutMs: CONFIG.reader.keywordTimeoutMs,
       });
     return await saveArticleNote({

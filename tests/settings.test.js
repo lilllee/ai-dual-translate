@@ -14,6 +14,7 @@ import {
   probeChat,
   probeModelFor,
   probeTranslate,
+  resolveReadService,
   resolveService,
   targetLanguageOf,
 } from "../lib/settings.js";
@@ -139,6 +140,42 @@ test("선택한 서버가 목록에서 사라졌으면 첫 서버의 첫 모델�
   assert.deepEqual(settings.selected, { serverId: "x", model: "m1" });
 });
 
+// 분석 모델(요약·분석·인사이트·키워드)은 번역 모델과 따로 고른다. 고른 적이 없으면 번역 모델과 같다.
+test("분석 모델을 따로 고르지 않았으면 번역 모델과 같다", () => {
+  const settings = normalizeSettings({ servers: [server()], selected: { serverId: "proxy", model: "gpt-x" } });
+  assert.deepEqual(settings.selectedRead, { serverId: "proxy", model: "gpt-x" });
+  assert.notEqual(settings.selectedRead, settings.selected); // 한 객체를 나눠 쓰지 않는다
+});
+
+test("따로 고른 분석 모델은 그대로 둔다", () => {
+  const settings = normalizeSettings({
+    servers: [server(), server({ id: "big" })],
+    selected: { serverId: "proxy", model: "gpt-x" },
+    selectedRead: { serverId: "big", model: "big-model" },
+  });
+  assert.deepEqual(settings.selected, { serverId: "proxy", model: "gpt-x" });
+  assert.deepEqual(settings.selectedRead, { serverId: "big", model: "big-model" });
+});
+
+test("분석 모델의 서버가 사라졌으면 번역 모델을 따른다", () => {
+  const settings = normalizeSettings({
+    servers: [server()],
+    selected: { serverId: "proxy", model: "gpt-x" },
+    selectedRead: { serverId: "gone", model: "old" },
+  });
+  assert.deepEqual(settings.selectedRead, { serverId: "proxy", model: "gpt-x" });
+});
+
+test("분석 모델 값이 망가졌으면 정리한다", () => {
+  const base = { servers: [server(), server({ id: "big" })], selected: { serverId: "proxy", model: "gpt-x" } };
+  assert.deepEqual(normalizeSettings({ ...base, selectedRead: "big" }).selectedRead, { serverId: "proxy", model: "gpt-x" });
+  assert.deepEqual(normalizeSettings({ ...base, selectedRead: { serverId: "big", model: 7 } }).selectedRead, { serverId: "big", model: "" });
+});
+
+test("기본값에도 분석 모델이 있고 번역 모델과 같다", () => {
+  assert.deepEqual(DEFAULT_SETTINGS.selectedRead, DEFAULT_SETTINGS.selected);
+});
+
 test("서버별 동시 요청 수는 숫자만 받아 1~8 사이 정수로 정리한다", async (context) => {
   const cases = [[undefined, 2], [4, 4], ["4", 2], [NaN, 2], [null, 2], [0, 1], [-2, 1], [99, 8], [3.7, 3]];
   for (const [value, expected] of cases) {
@@ -178,6 +215,32 @@ test("고른 모델이 없으면 NO_MODEL 오류", () => {
   assert.throws(() => resolveService(settings, REQUEST), (err) => err.code === "NO_MODEL");
 });
 
+test("분석 요청은 분석 모델의 서버·키·추가 값으로 간다", () => {
+  const settings = normalizeSettings({
+    servers: [server(), server({ id: "big", baseUrl: "http://big.test:9000/v1", apiKey: "big-key", body: { temperature: 0 } })],
+    selected: { serverId: "proxy", model: "gpt-x" },
+    selectedRead: { serverId: "big", model: "big-model" },
+  });
+  assert.deepEqual(resolveReadService(settings, REQUEST), {
+    apiUrl: "http://big.test:9000/v1/chat/completions",
+    apiKey: "big-key",
+    model: "big-model",
+    bodyConfigs: { temperature: 0 },
+    ...REQUEST,
+  });
+  assert.equal(resolveService(settings, REQUEST).model, "gpt-x");
+  assert.equal(resolveService(settings, REQUEST).apiUrl, "http://127.0.0.1:8317/v1/chat/completions");
+});
+
+test("분석 모델을 고르지 않았으면 NO_MODEL", () => {
+  const settings = normalizeSettings({
+    servers: [server()],
+    selected: { serverId: "proxy", model: "gpt-x" },
+    selectedRead: { serverId: "proxy", model: "" },
+  });
+  assert.throws(() => resolveReadService(settings, REQUEST), { code: "NO_MODEL" });
+});
+
 test("고른 서버의 동시 요청 수만 batch 설정에 반영한다", () => {
   const settings = normalizeSettings({
     servers: [server(), server({ id: "second", concurrency: 4 })],
@@ -192,6 +255,15 @@ test("고른 서버가 없으면 첫 서버의 동시 요청 수를 쓴다", () 
   const settings = { servers: [server({ concurrency: 3 })], selected: { serverId: "gone" } };
   const batch = { maxConcurrentRequests: 2, intervalMs: 17 };
   assert.deepEqual(batchFor(settings, batch), { maxConcurrentRequests: 3, intervalMs: 17 });
+});
+
+test("동시 요청 수는 분석 모델이 아니라 번역 모델의 서버를 따른다", () => {
+  const settings = normalizeSettings({
+    servers: [server(), server({ id: "big", concurrency: 4 })],
+    selected: { serverId: "proxy", model: "gpt-x" },
+    selectedRead: { serverId: "big", model: "big-model" },
+  });
+  assert.equal(batchFor(settings).maxConcurrentRequests, 2);
 });
 
 // ---------- 모델 목록 ----------
@@ -388,14 +460,18 @@ test("번역 응답의 본문을 기다리다 시간이 지나면 TIMEOUT을 돌
 
 test("시험 모델은 고른 모델, 카드에 적은 첫 모델, 서버 목록 순으로 찾는다", async (context) => {
   const selected = { serverId: "proxy", model: "chosen" };
+  const empty = { ...selected, model: "" };
+  // [이름, 서버, 설정, 서버가 알려 준 목록, 기대값]
   const cases = [
-    ["고른 모델", server({ models: ["typed"] }), selected, ["listed"], "chosen"],
-    ["카드에 적은 첫 모델", server({ id: "other", models: ["typed", "next"] }), selected, ["listed"], "typed"],
-    ["서버 목록의 첫 모델", server(), { ...selected, model: "" }, ["listed", "next"], "listed"],
-    ["모델 없음", server(), { ...selected, model: "" }, [], ""],
+    ["고른 모델", server({ models: ["typed"] }), { selected }, ["listed"], "chosen"],
+    ["카드에 적은 첫 모델", server({ id: "other", models: ["typed", "next"] }), { selected }, ["listed"], "typed"],
+    ["서버 목록의 첫 모델", server(), { selected: empty }, ["listed", "next"], "listed"],
+    ["모델 없음", server(), { selected: empty }, [], ""],
+    ["그 서버에서 고른 분석 모델", server({ id: "big", models: ["typed"] }), { selected, selectedRead: { serverId: "big", model: "big-model" } }, ["listed"], "big-model"],
+    ["둘 다 그 서버면 번역 모델", server({ models: ["typed"] }), { selected, selectedRead: { serverId: "proxy", model: "big-model" } }, ["listed"], "chosen"],
   ];
-  for (const [name, entry, choice, listed, expected] of cases) {
-    await context.test(name, () => assert.equal(probeModelFor(entry, { selected: choice }, listed), expected));
+  for (const [name, entry, settings, listed, expected] of cases) {
+    await context.test(name, () => assert.equal(probeModelFor(entry, settings, listed), expected));
   }
 });
 

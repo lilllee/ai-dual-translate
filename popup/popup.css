@@ -24,6 +24,44 @@ body {
   grid-column: 1 / -1;
 }
 
+/* 번역 모델 / 분석 모델: 눌린 줄의 선택을 아래 목록에서 바꾼다 */
+#roles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* 긴 모델 이름이 줄을 팝업 밖으로 밀어내지 않게 한다 (이름은 말줄임) */
+  gap: 4px;
+  margin-bottom: 8px;
+}
+#roles button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 10px;
+  text-align: left;
+  background: none;
+}
+#roles button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--panel);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.role-name {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+#roles button[aria-pressed="true"] .role-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+.role-model {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .server {
   border: 1px solid var(--line);
   border-radius: 8px;

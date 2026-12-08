@@ -19,6 +19,17 @@
     </div>
 
     <h2 data-i18n="modelHeading"></h2>
+    <!-- 모델 선택은 둘이다. 눌린 쪽의 선택을 아래 목록이 보여 주고 바꾼다. 열면 늘 번역 쪽이 눌려 있다 -->
+    <div id="roles">
+      <button type="button" data-role="translate" aria-pressed="true">
+        <span class="role-name" data-i18n="roleTranslate"></span>
+        <span class="role-model"></span>
+      </button>
+      <button type="button" data-role="read" aria-pressed="false">
+        <span class="role-name" data-i18n="roleRead"></span>
+        <span class="role-model"></span>
+      </button>
+    </div>
     <div id="servers"></div>
 
     <footer>
