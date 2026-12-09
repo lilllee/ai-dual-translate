@@ -96,7 +96,7 @@ try {
   await store({ servers: [fake()], selected: { serverId: "fake", model: "fake-gpt" } });
   const options = await openPage(welcomeUrl);
   const q = (expr) => options.eval(expr);
-  check("안내가 보인다", (await q("!document.querySelector('#welcome').hidden && document.querySelector('#welcome h1').textContent")) === "세 단계면 시작합니다");
+  check("안내가 보인다", (await q("!document.querySelector('#welcome').hidden && document.querySelector('#welcome h2').textContent")) === "세 단계면 시작합니다");
   check("안내는 세 단계다", (await q("[...document.querySelectorAll('#welcome li')].filter((li) => li.textContent.trim()).length")) === 3);
   check("화면 언어가 한국어다", (await q("document.documentElement.lang + '|' + document.title")) === "ko|Dual Translate — 설정", await q("document.documentElement.lang + '|' + document.title"));
   check("문구가 빠진 곳이 없다", (await q("[...document.querySelectorAll('[data-i18n]')].filter((n) => !n.textContent.trim()).length")) === 0);
@@ -191,6 +191,23 @@ try {
   const plain = await openPage(extensionUrl("options/options.html"));
   check("다음부터는 안내 없이 열린다", (await plain.eval("document.querySelector('#welcome').hidden")) === true);
   check("저장한 언어가 골라져 있다", (await plain.eval("document.querySelector('#language').value")) === "ja");
+  for (const [width, height] of [[1280, 720], [360, 520], [240, 480]]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, plain.session);
+    const layout = await plain.eval(`(() => {
+      window.scrollTo(0, 0);
+      const toolbar = document.querySelector('.actions').getBoundingClientRect();
+      const vault = document.querySelector('#vault-section').getBoundingClientRect();
+      const save = document.querySelector('#save');
+      save.scrollIntoView({ block: "end" });
+      const button = save.getBoundingClientRect();
+      return {
+        overlap: Math.round(vault.bottom - toolbar.top),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        saveReachable: save.contains(document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)),
+      };
+    })()`);
+    check(`${width}px에서 설정이 겹치거나 넘치지 않고 저장 버튼을 누를 수 있다`, layout.overlap <= 0 && layout.overflow === 0 && layout.saveReachable, JSON.stringify(layout));
+  }
   await plain.close();
 
   console.log("\n[3] 고른 언어로 번역 · 요약");
@@ -231,7 +248,7 @@ try {
     check("확장 이름이 영어로 보인다", /translation under the original/.test(manifest), manifest);
 
     const options = await openPage(extensionUrl("options/options.html?welcome=1"));
-    check("설정 화면이 영어다", (await options.eval("document.querySelector('#welcome h1').textContent")) === "Three steps to start");
+    check("설정 화면이 영어다", (await options.eval("document.querySelector('#welcome h2').textContent")) === "Three steps to start");
     check("번역할 언어의 처음 값이 영어다", (await options.eval("document.querySelector('#language').value")) === "en");
     check("영어 화면에 한글이 남아 있지 않다", !/[가-힣]/.test(await options.eval("document.querySelector('main').innerText.replace('한국어', '')")), await options.eval("document.querySelector('main').innerText"));
 
@@ -247,6 +264,24 @@ try {
     await waitFor("패널", () => page.eval(`!!${PANEL}?.querySelector('[role=tab]')`), 15000).catch(() => {});
     const tabs = await page.eval(`[...${PANEL}.querySelectorAll('[role=tab]')].map((b) => b.textContent).join('|')`);
     check("읽기 패널이 영어다", tabs === "Summary|Analysis|Insights", tabs);
+
+    const selectedTab = () => page.eval(`(() => {
+      const root = ${PANEL};
+      const tab = root.querySelector('[role=tab][aria-selected=true]');
+      const active = [...root.querySelectorAll('[role=tab]')].filter((item) => item.tabIndex === 0);
+      const labelledBy = root.querySelector('[role=tabpanel]').getAttribute('aria-labelledby');
+      return active.length === 1 && active[0] === tab && labelledBy === tab.id ? tab.dataset.mode : null;
+    })()`);
+    const focusedTab = () => page.eval(`${PANEL}.activeElement?.dataset.mode`);
+    await page.eval(`${PANEL}.querySelector('[role=tab][aria-selected=true]').focus()`);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight" }, page.session);
+    check("방향키는 분석 탭으로 포커스만 옮긴다", (await focusedTab()) === "analysis" && (await selectedTab()) === "summary");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, page.session);
+    check("Enter로 분석 탭을 선택한다", (await selectedTab()) === "analysis");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "End" }, page.session);
+    check("End 키로 인사이트 탭에 포커스를 옮긴다", (await focusedTab()) === "insight");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Home" }, page.session);
+    check("Home 키로 요약 탭에 포커스를 옮긴다", (await focusedTab()) === "summary");
   }
 
   console.log(failures.length ? `\n실패 ${failures.length}건:\n - ${failures.join("\n - ")}` : "\n모든 항목 통과");

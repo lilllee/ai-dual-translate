@@ -1,62 +1,74 @@
-/* 팝업과 설정 화면이 함께 쓰는 기본 모양 */
+/* 팝업과 설정 화면이 함께 쓰는 기본 모양. 색은 읽기 패널(content/panel.css)과 같은 값을 쓴다.
+   상자를 겹쳐 쌓지 않는다: 묶음은 가는 선 하나로 나누고, 파란색은 "지금 고른 것"과 "누를 것"에만 쓴다. */
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
-  --panel: #f4f5f7;
+  --panel: #f5f6f8;
   --text: #1b1f24;
   --muted: #667085;
-  --line: #d9dde3;
+  --line: #e3e6eb;
+  --line-strong: #cbd1d9; /* 단추와 입력칸의 테두리 */
   --accent: #2563eb;
+  --accent-hover: #1d4ed8;
   --accent-text: #ffffff;
+  --accent-soft: #edf3ff; /* 고른 줄의 바탕 */
   --ok: #15803d;
   --bad: #c2410c;
+  --bad-soft: #fff3eb;
+  --radius: 7px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #1c1e22;
-    --panel: #26292f;
+    --panel: #25282e;
     --text: #e7e9ec;
     --muted: #9aa3b2;
-    --line: #3a3f48;
-    --accent: #5b8def;
+    --line: #31353d;
+    --line-strong: #474c57;
+    --accent: #7aa2f7;
+    --accent-hover: #96b6fa;
     --accent-text: #0b1220;
+    --accent-soft: #232d45;
     --ok: #4ade80;
     --bad: #fb923c;
+    --bad-soft: #33251c;
   }
 }
 
 * {
   box-sizing: border-box;
 }
+/* display 를 정한 요소도 hidden 이면 숨는다 */
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 13px/1.5 "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-}
-h2 {
-  margin: 14px 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+  font: 13px/1.5 "Pretendard Variable", Pretendard, "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
 }
 
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
 }
 button {
   cursor: pointer;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  padding: 5px 12px;
+}
+button:hover:not(:disabled) {
   background: var(--panel);
-  padding: 6px 12px;
 }
 button:disabled {
   cursor: default;
-  opacity: 0.55;
+  opacity: 0.5;
 }
 button.primary {
   border-color: var(--accent);
@@ -64,17 +76,63 @@ button.primary {
   color: var(--accent-text);
   font-weight: 600;
 }
+button.primary:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
 button.link {
   border: 0;
   background: none;
   padding: 0;
   color: var(--accent);
 }
+button.link:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+input:not([type="radio"], [type="checkbox"]),
+select,
+textarea {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  padding: 5px 9px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.75;
+}
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
 button:focus-visible,
+a:focus-visible,
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+/* 글자를 넣는 칸은 테두리 자리에 바로 긋는다 (칸이 커 보이지 않게) */
+input:not([type="radio"], [type="checkbox"]):focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline-offset: -1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  input,
+  select,
+  textarea {
+    transition:
+      background-color 0.12s,
+      border-color 0.12s,
+      color 0.12s;
+  }
 }
 
 .status {
@@ -85,10 +143,5 @@ textarea:focus-visible {
   color: var(--ok);
 }
 .status.bad {
-  color: var(--bad);
-}
-.note {
-  margin: 6px 0 0;
-  font-size: 12px;
   color: var(--bad);
 }

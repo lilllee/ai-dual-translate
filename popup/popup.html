@@ -7,8 +7,9 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
+    <!-- 줄 끝의 단축키는 popup.js 가 지금 정해진 값으로 채운다 (data-shortcut) -->
     <button id="toggle" type="button" class="primary" disabled>…</button>
-    <p id="note" class="note" hidden></p>
+    <p id="note" class="note" role="status" hidden></p>
     <!-- 번역이 켜져 있을 때만 보인다 -->
     <button id="redo" type="button" class="link" data-i18n="redo" data-i18n-title="redoHint" hidden></button>
 
@@ -18,24 +19,24 @@
       <button id="insight" type="button" data-i18n="actInsight"></button>
     </div>
 
-    <h2 data-i18n="modelHeading"></h2>
-    <!-- 모델 선택은 둘이다. 눌린 쪽의 선택을 아래 목록이 보여 주고 바꾼다. 열면 늘 번역 쪽이 눌려 있다 -->
-    <div id="roles">
-      <button type="button" data-role="translate" aria-pressed="true">
-        <span class="role-name" data-i18n="roleTranslate"></span>
-        <span class="role-model"></span>
-      </button>
-      <button type="button" data-role="read" aria-pressed="false">
-        <span class="role-name" data-i18n="roleRead"></span>
-        <span class="role-model"></span>
-      </button>
-    </div>
-    <div id="servers"></div>
-
-    <footer>
+    <div class="heading">
+      <h2 data-i18n="modelHeading"></h2>
       <button id="settings" type="button" class="link" data-i18n="serverSettings"></button>
-      <span class="hint" data-i18n="shortcutHint"></span>
-    </footer>
+    </div>
+    <!-- 모델 선택은 둘이다. 눌린 쪽의 선택을 아래 목록이 보여 주고 바꾼다. 열면 늘 번역 쪽이 눌려 있다 -->
+    <div class="picker">
+      <div id="roles">
+        <button type="button" data-role="translate" aria-pressed="true">
+          <span class="role-name" data-i18n="roleTranslate"></span>
+          <span class="role-model"></span>
+        </button>
+        <button type="button" data-role="read" aria-pressed="false">
+          <span class="role-name" data-i18n="roleRead"></span>
+          <span class="role-model"></span>
+        </button>
+      </div>
+      <div id="servers"></div>
+    </div>
 
     <script type="module" src="popup.js"></script>
   </body>

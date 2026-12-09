@@ -1,53 +1,134 @@
+/* 아이콘을 누르면 뜨는 화면. 위는 이 탭에 할 일(명령 줄), 아래는 모델 고르기. */
 body {
-  width: 300px;
+  width: 320px;
   padding: 12px;
 }
-#toggle {
+
+/* ----- 할 일: 번역 켜기/끄기, 요약 · 분석 · 인사이트 ----- */
+#toggle,
+.reader button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
+  text-align: left;
+}
+/* 줄 끝에 그 일의 단축키 (정해져 있을 때만) */
+#toggle[data-shortcut]::after,
+.reader button[data-shortcut]::after {
+  content: attr(data-shortcut);
+  margin-left: auto;
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 400;
+  opacity: 0.7;
+}
+#toggle {
   padding: 9px 12px;
   font-size: 14px;
 }
+/* 켜져 있는 동안: 채운 단추 대신 초록 점으로 "켜짐"을 알린다 */
 #toggle.on {
-  background: var(--panel);
+  border-color: var(--line-strong);
+  background: var(--bg);
   color: var(--text);
-  border-color: var(--line);
+}
+#toggle.on:hover:not(:disabled) {
+  background: var(--panel);
+}
+#toggle.on::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+/* '다시 번역': 켜기/끄기 단추 바로 아래, 오른쪽에 작게 */
+#redo {
+  display: block;
+  margin: 6px 2px 0 auto;
+  font-size: 12px;
+}
+.note {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 12px;
 }
 
+/* 읽기 세 가지는 한 묶음: 테두리 하나 안에 줄로 나눈다 */
 .reader {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 8px;
+  margin-top: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
-/* 셋째 단추(배울 점)는 아래 줄을 다 쓴다 */
-.reader #insight {
-  grid-column: 1 / -1;
+.reader button {
+  border: 0;
+  border-radius: 0;
+  padding: 7px 12px;
+}
+.reader button + button {
+  border-top: 1px solid var(--line);
+}
+/* 묶음이 바깥을 잘라 내므로 초점 표시는 안쪽에 긋는다 */
+.reader button:focus-visible,
+#roles button:focus-visible {
+  outline-offset: -2px;
 }
 
-/* 번역 모델 / 분석 모델: 눌린 줄의 선택을 아래 목록에서 바꾼다 */
-#roles {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr); /* 긴 모델 이름이 줄을 팝업 밖으로 밀어내지 않게 한다 (이름은 말줄임) */
-  gap: 4px;
-  margin-bottom: 8px;
-}
-#roles button {
+/* ----- 모델: 번역 / 분석 탭 + 서버별 목록 ----- */
+.heading {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 5px 10px;
-  text-align: left;
+  justify-content: space-between;
+  margin: 16px 2px 6px;
+}
+.heading h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.heading .link {
+  font-size: 12px;
+}
+.picker {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+/* 눌린 쪽의 선택을 아래 목록에서 바꾼다. 읽기 패널의 탭과 같은 밑줄로 눌린 쪽을 알린다 */
+#roles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); /* 긴 모델 이름이 칸을 팝업 밖으로 밀어내지 않게 한다 (이름은 말줄임) */
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+#roles button {
+  display: grid;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
   background: none;
+  padding: 7px 12px 5px;
+  text-align: left;
+}
+#roles button + button {
+  border-left: 1px solid var(--line);
+}
+#roles button:hover:not(:disabled) {
+  background: var(--bg);
 }
 #roles button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--panel);
-  box-shadow: inset 3px 0 0 var(--accent);
+  border-bottom-color: var(--accent);
+  background: var(--bg);
 }
 .role-name {
-  flex: none;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 #roles button[aria-pressed="true"] .role-name {
@@ -55,64 +136,80 @@ body {
   font-weight: 600;
 }
 .role-model {
-  flex: 1;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 600;
 }
 
 .server {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
+  padding: 8px 0 6px;
+}
+.server + .server {
+  border-top: 1px solid var(--line);
 }
 .server header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
+  padding: 0 12px 3px;
 }
 .server .name {
-  font-weight: 600;
-}
-.server label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 0;
-  cursor: pointer;
+  min-width: 0;
   overflow-wrap: anywhere;
-}
-.server .empty {
-  margin: 4px 0 0;
   font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
+}
+.server header .status {
+  flex: none;
+  font-size: 11.5px;
+}
+/* 연결 상태는 색 점과 글자를 함께 보여 준다 */
+.server header .status.ok::before,
+.server header .status.bad::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
 }
 .models {
   max-height: 180px;
   overflow-y: auto;
-  margin-top: 4px;
+  scrollbar-width: thin;
 }
-
-/* '다시 번역': 켜기/끄기 단추 바로 아래, 오른쪽에 작게 */
-#redo {
-  display: block;
-  margin: 2px 0 0 auto;
-  font-size: 12px;
-}
-#redo[hidden] {
-  display: none;
-}
-
-footer {
+.server label {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-top: 4px;
+  gap: 8px;
+  padding: 5px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
-.hint {
-  font-size: 11px;
+.server label:hover {
+  background: var(--panel);
+}
+.server label:has(input:checked) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.server label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.server input {
+  flex: none;
+  margin: 0;
+  outline: none;
+}
+.server .empty {
+  margin: 2px 12px;
+  font-size: 12px;
   color: var(--muted);
 }

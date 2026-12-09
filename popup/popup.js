@@ -28,17 +28,34 @@ const tabId =
   (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
 
 document.querySelector("#settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
-toggleButton.addEventListener("click", async () => {
+
+// 줄 끝에 그 일의 단축키를 보여 준다. 브라우저의 확장 단축키 화면에서 바꾸거나 지울 수 있으므로 적어 두지 않고 지금 값을 묻는다.
+// 단추의 글자(textContent)는 건드리지 않고 data-shortcut 으로 넘겨 CSS 가 그린다.
+const SHORTCUT_BUTTONS = { "toggle-translation": "#toggle", "summarize-page": "#summary", "analyze-page": "#analysis", "insight-page": "#insight" };
+chrome.commands.getAll().then((commands) => {
+  for (const { name, shortcut } of commands) {
+    if (shortcut && SHORTCUT_BUTTONS[name]) document.querySelector(SHORTCUT_BUTTONS[name]).dataset.shortcut = shortcut;
+  }
+});
+// 이 탭의 상태를 바꾸거나 묻는 요청은 한 줄로 세운다. 모델을 고르자마자 번역을 켜면 두 요청이 겹치는데,
+// 켜기 전의 상태를 담은 답이 켠 뒤에 도착하면 단추가 '켜기'로 되돌아간다 (번역은 켜져 있는데).
+let queue = Promise.resolve();
+const inOrder = (task) => (queue = queue.then(task, task));
+const ask = (type) => chrome.runtime.sendMessage({ type, tabId });
+
+toggleButton.addEventListener("click", () => {
   toggleButton.disabled = true;
-  showState(await chrome.runtime.sendMessage({ type: "dualtr:toggleTab", tabId }));
+  inOrder(async () => showState(await ask("dualtr:toggleTab")));
 });
 
 // 번역이 마음에 들지 않을 때: 기억해 둔 번역을 버리고 이 탭을 다시 번역한다.
-redoButton.addEventListener("click", async () => {
+redoButton.addEventListener("click", () => {
   redoButton.disabled = true;
-  await chrome.runtime.sendMessage({ type: "dualtr:redo", tabId });
-  redoButton.disabled = false;
-  showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
+  inOrder(async () => {
+    await ask("dualtr:redo");
+    redoButton.disabled = false;
+    showState(await ask("dualtr:popupState"));
+  });
 });
 
 // 지금 보는 글의 요약·분석·인사이트: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
@@ -50,7 +67,7 @@ for (const mode of ["summary", "analysis", "insight"]) {
   });
 }
 
-showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
+showState(await ask("dualtr:popupState"));
 settings = await loadSettings();
 showRoles();
 for (const button of roleButtons) {
@@ -155,6 +172,8 @@ async function select(serverId, model) {
   showRoles();
   if (changed !== "translate") return; // 분석 모델을 바꿔도 번역은 그대로다 (멈춘 탭도 이어지지 않는다)
   // 서버 오류로 멈춰 있던 탭이면 새 번역 모델로 이어서 번역한다.
-  await chrome.runtime.sendMessage({ type: "dualtr:modelChanged", tabId });
-  showState(await chrome.runtime.sendMessage({ type: "dualtr:popupState", tabId }));
+  await inOrder(async () => {
+    await ask("dualtr:modelChanged");
+    showState(await ask("dualtr:popupState"));
+  });
 }

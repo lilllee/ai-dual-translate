@@ -110,8 +110,8 @@ If the server answers HTTP 429 with a `Retry-After` header, the extension waits 
 
 ### Translation model and analysis model
 
-Pick them separately in the two rows under **Model** in the popup. **Translation** is used for paragraph translation; **Analysis** for summary, analysis, insights, follow-up questions, and note keywords.
-Press a row, then pick a model from the list below. The popup opens with Translation pressed.
+Pick them separately with the two tabs under **Model** in the popup. **Translation** is used for paragraph translation; **Analysis** for summary, analysis, insights, follow-up questions, and note keywords.
+Press a tab, then pick a model from the list below it. The popup opens with Translation pressed. Each action in the popup shows its keyboard shortcut at the end of the row, if one is set.
 
 They start out the same. Pick them separately to translate with a fast model and read with a larger one.
 Requests at once follows the translation model's server. A translation paused after a server error resumes only when the translation model changes.

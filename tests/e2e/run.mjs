@@ -450,6 +450,15 @@ try {
     `${await serverStatus("dead")} ${JSON.stringify(listed)}`,
   );
   check("팝업 단추는 '켜기'로 시작한다", /켜기/.test(await toggleText()), await toggleText());
+  // 단축키는 브라우저마다, 사용자가 바꾼 대로 다르다: 적어 둔 값이 아니라 브라우저가 알려 주는 값과 견준다.
+  const shownKeys = await popup.eval(
+    `JSON.stringify(['toggle', 'summary', 'analysis', 'insight'].map((id) => document.querySelector('#' + id).dataset.shortcut ?? ''))`,
+  );
+  const assignedKeys = await cdp.evaluate(
+    worker,
+    `chrome.commands.getAll().then((all) => JSON.stringify(['toggle-translation', 'summarize-page', 'analyze-page', 'insight-page'].map((name) => all.find((c) => c.name === name)?.shortcut ?? '')))`,
+  );
+  check("줄 끝에 지금 정해진 단축키가 보인다", shownKeys === assignedKeys && /Alt|⌥/.test(shownKeys), `${shownKeys} / ${assignedKeys}`);
 
   await pick("fake-gpt");
   await waitFor("모델 선택 저장", async () => (await selectedModel()) === "fake/fake-gpt", 5000).catch(() => {});
@@ -460,7 +469,7 @@ try {
   await m.front();
   await waitFor("고른 모델로 번역", async () => /가짜 번역/.test((await mWrapper("p1")) || ""), 20000).catch(() => {});
   check("팝업의 단추로 번역이 켜진다", /가짜 번역 \(fake-gpt\)/.test((await mWrapper("p1")) || ""), await mWrapper("p1"));
-  check("팝업 단추가 '끄기'로 바뀌고 배지가 ON 이다", /끄기/.test(await toggleText()) && (await badge(mTab)) === "ON");
+  check("팝업 단추가 '끄기'로 바뀌고 배지가 ON 이다", /끄기/.test(await toggleText()) && (await badge(mTab)) === "ON", `${await toggleText()} / ${await badge(mTab)}`);
   const sent = fakeRequests[0];
   check("요청이 고른 서버로, 고른 모델 이름으로 간다", sent?.body.model === "fake-gpt", JSON.stringify(sent?.body.model));
   check("그 서버의 API 키를 보낸다", sent?.authorization === "Bearer test-key", String(sent?.authorization));

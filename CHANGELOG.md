@@ -2,6 +2,16 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.8.0 — 2026-12-09
+
+A tidier popup, settings page and reading panel. Nothing changes in how translation or reading works.
+
+- **Popup**: the things to do on this tab (translate, summarize, analyze, insights) are one row each, with the keyboard shortcut at the end of the row. The shortcut is read from the browser, so it stays right after you change it on the extension shortcuts page; the fixed "Alt+A translate · Alt+S summarize" line is gone. **Translation** and **Analysis** are two tabs on top of the model list. While translation is on, the button shows a green dot. The popup is 320px wide (was 300px), and **Server settings** moved next to **Model**.
+- **Settings**: each group (language, model servers, Save to Obsidian) has its name and description on the left and its fields on the right; on a narrow window they stack. **Test connection**, its result and **Remove** sit in a strip under each server. Nothing overflows down to a 240px-wide window.
+- **Reading panel**: the first sentence of an answer (one-line summary, main claim, in one line) is set a size larger and section headings are small labels, so the point is what you see first. The question box and **Ask** share one border. Summary / Analysis / Insights can be walked with the arrow keys (Home / End jump to the ends); Enter or Space picks the focused tab, so passing over a tab does not send a request. A long model name shows in full on hover.
+- **Fixed**: picking a model and turning translation on right away could leave the popup button reading "Translate this tab" although translation was on. Requests from the popup are now handled in order.
+- **Fixed**: in a window narrower than 420px the left edge of the reading panel was cut off by the width of the page's scrollbar.
+
 ## 0.7.0 — 2026-12-08
 
 One model for translating, another for reading.

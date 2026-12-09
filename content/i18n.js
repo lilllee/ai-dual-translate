@@ -47,7 +47,6 @@
       roleTranslateHint: "Model used to translate paragraphs",
       roleReadHint: "Model used for summaries, analysis, insights and note keywords",
       serverSettings: "Server settings",
-      shortcutHint: "Alt+A translate · Alt+S summarize",
       checking: "Checking…",
       connected: "Connected",
       notConnected: "Not connected",
@@ -93,6 +92,7 @@
 
       // 설정 화면
       optionsTitle: "Dual Translate — Settings",
+      settingsHeading: "Settings",
       welcomeTitle: "Three steps to start",
       welcomeStep1: "Add the server that runs your model. Ollama, LM Studio, vLLM or any OpenAI-compatible API works.",
       welcomeStep2: "Press “Test connection”, then “Save”.",
@@ -188,7 +188,6 @@
       roleTranslateHint: "문단 번역에 쓰는 모델",
       roleReadHint: "요약·분석·인사이트와 노트 키워드에 쓰는 모델",
       serverSettings: "서버 설정",
-      shortcutHint: "Alt+A 번역 · Alt+S 요약",
       checking: "확인 중…",
       connected: "연결됨",
       notConnected: "연결 안 됨",
@@ -231,6 +230,7 @@
       shareCopy: "공유용 복사",
 
       optionsTitle: "Dual Translate — 설정",
+      settingsHeading: "설정",
       welcomeTitle: "세 단계면 시작합니다",
       welcomeStep1: "모델을 돌리는 서버를 추가합니다. Ollama, LM Studio, vLLM, 그 밖의 OpenAI 호환 API 모두 됩니다.",
       welcomeStep2: "“연결 확인”을 누른 뒤 “저장”을 누릅니다.",

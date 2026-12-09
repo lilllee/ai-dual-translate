@@ -1,116 +1,139 @@
-main {
-  max-width: 640px;
+/* 설정 화면. 묶음(언어 · 모델 서버 · Obsidian)마다 왼쪽에 이름과 설명, 오른쪽에 고칠 것을 둔다.
+   묶음은 가는 선으로만 나눈다. 상자는 서버 하나, 폴더 하나처럼 "한 덩어리인 것"에만 쓴다. */
+body {
+  font-size: 13.5px;
+}
+.page {
+  --about: 208px; /* 왼쪽 칸: 묶음의 이름과 설명 */
+  --gap: 40px;
+  --label: 128px; /* 상자 안 이름표의 너비 */
+  max-width: 900px;
   margin: 0 auto;
-  padding: 28px 20px 48px;
+  padding: 36px 24px 72px;
 }
-h1 {
-  margin: 28px 0 6px;
-  font-size: 20px;
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
 }
-main > h1:first-of-type,
-.welcome h1 {
-  margin-top: 0;
+.top img {
+  flex: none;
+  border-radius: 6px;
 }
-h2 {
-  margin: 18px 0 8px;
+.top h1 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.top h1 span {
+  margin-left: 2px;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 /* 처음 설치했을 때의 안내 */
 .welcome {
-  border-left: 3px solid var(--accent);
-  background: var(--panel);
-  border-radius: 0 10px 10px 0;
-  padding: 16px 18px;
   margin-bottom: 28px;
+  padding: 16px 20px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.welcome h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
 }
 .welcome ol {
-  margin: 8px 0 0;
+  margin: 0;
   padding-left: 20px;
 }
 .welcome li + li {
-  margin-top: 4px;
+  margin-top: 3px;
+}
+
+.group {
+  display: grid;
+  grid-template-columns: var(--about) minmax(0, 1fr);
+  gap: 12px var(--gap);
+  padding: 28px 0;
+  border-top: 1px solid var(--line);
+}
+.about h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+.lead {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  word-break: keep-all; /* 한국어: 낱말 가운데서 줄을 꺾지 않는다 */
+  overflow-wrap: anywhere;
+}
+.fields {
+  min-width: 0;
 }
 
 select {
-  font: inherit;
-  color: inherit;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
-  padding: 6px 8px;
-  min-width: 200px;
+  width: min(100%, 240px);
 }
 
-/* 서버 추가: 흔히 쓰는 서버 */
-.presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 24px;
+/* ----- 서버 하나 ----- */
+#servers {
+  display: grid;
+  gap: 12px;
 }
-.presets .running {
-  color: var(--ok);
-  font-size: 12px;
-}
-.lead {
-  margin: 0 0 12px;
-  color: var(--muted);
-}
-code {
-  font: 12px/1.4 Consolas, monospace;
-}
-
-.server {
+.server,
+.vault {
   display: grid;
   gap: 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
-  padding: 14px;
-  margin-bottom: 14px;
+  padding: 16px 16px 0;
+  overflow: hidden; /* 아래 띠의 모서리를 상자에 맞춘다 */
 }
-.server label {
+.server label,
+.vault label {
   display: grid;
-  grid-template-columns: 130px 1fr;
+  grid-template-columns: var(--label) minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 4px 12px;
   color: var(--muted);
 }
 .server label small {
   grid-column: 2;
+  line-height: 1.5;
+}
+/* 여러 줄 칸의 이름표는 첫 줄 높이에 둔다 */
+.server label.tall {
+  align-items: start;
+}
+.server label.tall span {
+  padding-top: 6px;
 }
 .server input,
-.server textarea {
+.server textarea,
+.vault input {
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
+  min-width: 0;
   color: var(--text);
-  padding: 6px 8px;
+}
+/* 한두 자리 숫자를 넣는 칸 */
+.server [name="concurrency"] {
+  width: 76px;
 }
 .server textarea {
-  font: 12px/1.5 Consolas, monospace;
+  display: block;
   resize: vertical;
+  font: 12px/1.55 Consolas, "Cascadia Mono", monospace;
 }
 .server [aria-invalid="true"] {
   border-color: var(--bad);
-}
-
-/* Obsidian 에 남기기: 서버 카드와 같은 상자, 같은 이름표 너비 */
-.vault {
-  margin-bottom: 24px;
-}
-.vault .name {
-  flex: none;
-  width: 130px;
-  color: var(--muted);
-}
-.vault .value {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.vault p {
-  margin: 0;
-  line-height: 1.6;
 }
 
 .row,
@@ -122,14 +145,6 @@ code {
 .spacer {
   flex: 1;
 }
-
-.advice:not([hidden]) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 /* 연결 확인의 안내가 길어도 단추는 한 줄을 지킨다 */
 .row button,
 .advice button,
@@ -139,4 +154,132 @@ code {
 }
 .row .status {
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 상자 아래의 띠: 연결 확인과 그 결과, 삭제 */
+.server .row,
+.advice {
+  margin: 0 -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.server .row {
+  margin-top: 6px;
+}
+.advice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -10px; /* 위 띠에 붙인다 (상자의 줄 간격만큼 올린다) */
+}
+/* 지우는 단추는 평소에는 조용히, 가리키면 경고색으로 */
+.server [name="remove"] {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.server [name="remove"]:hover:not(:disabled) {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* 서버 추가: 흔히 쓰는 서버 */
+.fields h3 {
+  margin: 18px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+#servers:empty + h3 {
+  margin-top: 0;
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.presets button::before {
+  content: "+";
+  margin-right: 6px;
+  color: var(--muted);
+}
+.presets .running {
+  color: var(--ok);
+  font-size: 12px;
+}
+
+/* ----- Obsidian 에 남기기: 서버 상자와 같은 상자, 같은 이름표 너비 ----- */
+.vault {
+  padding-bottom: 14px;
+}
+.vault .row {
+  flex-wrap: wrap;
+  min-height: 30px;
+}
+.vault .name {
+  flex: none;
+  width: var(--label);
+  color: var(--muted);
+}
+.vault .row .name {
+  margin-right: 2px; /* 이름표 칸과 값 사이: label 의 칸 간격(12px)에 맞춘다 */
+}
+/* 폴더를 고르기 전에는 권한 줄에 보여 줄 것이 없다 */
+.vault .row:has(#vault-permission:empty) {
+  display: none;
+}
+.vault .value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vault p {
+  margin: 2px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  line-height: 1.6;
+}
+
+/* 저장: 오른쪽 칸 아래에 맞춘다 */
+.actions {
+  margin-left: calc(var(--about) + var(--gap));
+  padding-top: 4px;
+}
+
+/* 좁은 창: 묶음의 이름을 위로 올린다 */
+@media (max-width: 760px) {
+  .page {
+    padding: 24px 16px 56px;
+  }
+  .group {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 22px 0;
+  }
+  .actions {
+    margin-left: 0;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+}
+/* 더 좁은 창: 이름표도 칸 위로 올린다 */
+@media (max-width: 480px) {
+  .server label,
+  .vault label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .server label small {
+    grid-column: 1;
+  }
+  .server label.tall span {
+    padding-top: 0;
+  }
+  .vault .name {
+    width: auto;
+  }
+  .row,
+  .actions {
+    flex-wrap: wrap;
+  }
 }

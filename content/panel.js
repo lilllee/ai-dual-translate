@@ -84,7 +84,7 @@
     // 페이지의 스타일이 이 요소에 닿아도 자리와 크기가 바뀌지 않게 한다.
     host.style.cssText =
       "all: initial !important; position: fixed !important; top: 0 !important; right: 0 !important;" +
-      "bottom: 0 !important; z-index: 2147483647 !important; display: block !important;";
+      "bottom: 0 !important; max-width: 100% !important; z-index: 2147483647 !important; display: block !important;";
     const root = host.attachShadow({ mode: "open" });
     try {
       const sheet = new CSSStyleSheet();
@@ -100,16 +100,18 @@
       title: el("p", { class: "title" }),
       meta: el("p", { class: "meta" }),
       scroll: el("div", { class: "scroll" }),
-      thread: el("div", { class: "thread", "aria-live": "polite" }),
+      thread: el("div", { class: "thread", id: "reader-answer", role: "tabpanel", "aria-live": "polite" }),
       question: el("textarea", { rows: "1", placeholder: t("askPlaceholder"), "aria-label": t("askPlaceholder") }),
       ask: el("button", { type: "submit", class: "primary", text: t("ask") }),
       copy: el("button", { type: "button", class: "copy", text: t("copy") }),
       again: el("button", { type: "button", class: "again", text: t("regenerate") }),
     };
 
-    const tabs = el("div", { class: "tabs", role: "tablist" });
+    const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": t("panelLabel") });
     for (const [key, label] of Object.entries(MODES)) {
-      ui.tabs[key] = el("button", { type: "button", role: "tab", "data-mode": key, text: label });
+      ui.tabs[key] = el("button", {
+        type: "button", role: "tab", id: `reader-${key}`, "data-mode": key, "aria-controls": ui.thread.id, text: label,
+      });
       ui.tabs[key].addEventListener("click", () => select(key));
       tabs.append(ui.tabs[key]);
     }
@@ -157,9 +159,23 @@
   function onKey(event) {
     if (!inPanel(event)) return;
     event.stopImmediatePropagation(); // 이 뒤로는 패널 안의 리스너도 불리지 않으므로 키 처리는 여기서 한다
+    // 탭 위에서는 방향키로 초점만 옮기고, Enter 나 Space 로 고른다: 탭을 고르면 모델에게 요청이 나가므로 지나가는 탭마다 고르지 않는다.
+    const target = event.composedPath()[0];
+    const focusedMode = target.dataset?.mode;
+    const onTab = ui.tabs[focusedMode] === target;
     if (event.key === "Escape") {
       close();
-    } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.composedPath()[0] === ui.question) {
+    } else if (onTab && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      select(focusedMode);
+    } else if (onTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const keys = Object.keys(MODES);
+      const index = keys.indexOf(focusedMode);
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      const next = event.key === "Home" ? keys[0] : event.key === "End" ? keys.at(-1) : keys[(index + step + keys.length) % keys.length];
+      ui.tabs[next].focus();
+    } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing && target === ui.question) {
       event.preventDefault(); // Enter 로 묻기, Shift+Enter 로 줄바꿈
       askMore();
     }
@@ -177,7 +193,11 @@
     const switched = nextMode !== mode;
     if (switched) pinned = false;
     mode = nextMode;
-    for (const [key, tab] of Object.entries(ui.tabs)) tab.setAttribute("aria-selected", String(key === mode));
+    for (const [key, tab] of Object.entries(ui.tabs)) {
+      tab.setAttribute("aria-selected", String(key === mode));
+      tab.tabIndex = key === mode ? 0 : -1;
+    }
+    ui.thread.setAttribute("aria-labelledby", ui.tabs[mode].id);
     draw();
     if (switched) ui.scroll.scrollTop = 0; // 다른 답은 맨 위부터
 
@@ -243,7 +263,10 @@
     port.onMessage.addListener((message) => {
       if (message.type === "model") {
         entry.language = message.language;
-        if (ui) ui.model.textContent = message.model;
+        if (ui) {
+          ui.model.textContent = message.model;
+          ui.model.title = message.model;
+        }
       } else if (message.type === "delta") {
         entry.content += message.text;
         if (target === mode) queueDraw();

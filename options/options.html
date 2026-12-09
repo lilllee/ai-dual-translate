@@ -2,76 +2,101 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="optionsTitle">Dual Translate</title>
     <link rel="stylesheet" href="../ui.css" />
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
-    <main>
-      <!-- 처음 설치했을 때만 보인다 (주소에 ?welcome=1) -->
-      <section id="welcome" class="welcome" hidden>
-        <h1 data-i18n="welcomeTitle"></h1>
-        <ol>
-          <li data-i18n="welcomeStep1"></li>
-          <li data-i18n="welcomeStep2"></li>
-          <li data-i18n="welcomeStep3"></li>
-        </ol>
-      </section>
+    <div class="page">
+      <header class="top">
+        <img src="../icons/icon48.png" alt="" width="28" height="28" />
+        <h1>Dual Translate <span data-i18n="settingsHeading"></span></h1>
+      </header>
 
-      <h1 id="language-heading" data-i18n="langHeading"></h1>
-      <p class="lead" data-i18n="langLead"></p>
-      <select id="language" aria-labelledby="language-heading"></select>
+      <main>
+        <!-- 처음 설치했을 때만 보인다 (주소에 ?welcome=1) -->
+        <section id="welcome" class="welcome" hidden>
+          <h2 data-i18n="welcomeTitle"></h2>
+          <ol>
+            <li data-i18n="welcomeStep1"></li>
+            <li data-i18n="welcomeStep2"></li>
+            <li data-i18n="welcomeStep3"></li>
+          </ol>
+        </section>
 
-      <h1 data-i18n="serversHeading"></h1>
-      <p class="lead" data-i18n="serversLead"></p>
+        <!-- 묶음마다 왼쪽에 이름과 설명, 오른쪽에 고칠 것. 좁은 창에서는 위아래로 선다 -->
+        <section class="group" aria-labelledby="language-heading">
+          <div class="about">
+            <h2 id="language-heading" data-i18n="langHeading"></h2>
+            <p class="lead" data-i18n="langLead"></p>
+          </div>
+          <div class="fields">
+            <select id="language" aria-labelledby="language-heading"></select>
+          </div>
+        </section>
 
-      <div id="servers"></div>
+        <section class="group" aria-labelledby="servers-heading">
+          <div class="about">
+            <h2 id="servers-heading" data-i18n="serversHeading"></h2>
+            <p class="lead" data-i18n="serversLead"></p>
+          </div>
+          <div class="fields">
+            <div id="servers"></div>
+            <h3 data-i18n="presetHeading"></h3>
+            <div id="presets" class="presets"></div>
+          </div>
+        </section>
 
-      <h2 data-i18n="presetHeading"></h2>
-      <div id="presets" class="presets"></div>
+        <!-- Obsidian 에 남기기: 폴더는 고르는 즉시 반영되고, 하위 폴더 이름은 아래 저장 단추로 저장된다 -->
+        <section class="group" id="vault-section" aria-labelledby="vault-heading">
+          <div class="about">
+            <h2 id="vault-heading" data-i18n="vaultHeading"></h2>
+            <p class="lead" data-i18n="vaultLead"></p>
+          </div>
+          <div class="fields">
+            <div class="vault">
+              <div class="row">
+                <span class="name" data-i18n="vaultFolder"></span>
+                <span id="vault-name" class="value"></span>
+                <span class="spacer"></span>
+                <button id="vault-pick" type="button" data-i18n="vaultPick"></button>
+                <button id="vault-forget" type="button" data-i18n="vaultForget" hidden></button>
+              </div>
+              <div class="row">
+                <span class="name" data-i18n="vaultPermission"></span>
+                <span id="vault-permission" class="status" role="status"></span>
+                <button id="vault-grant" type="button" data-i18n="vaultGrant" hidden></button>
+                <span id="vault-grant-hint" class="status" data-i18n="vaultGrantHint" hidden></span>
+              </div>
+              <label><span class="name" data-i18n="vaultSubfolder"></span> <input id="notes-folder" type="text" spellcheck="false" /></label>
+              <p class="status" data-i18n="vaultTwoStep"></p>
+            </div>
+          </div>
+        </section>
 
-      <!-- Obsidian 에 남기기: 폴더는 고르는 즉시 반영되고, 하위 폴더 이름은 아래 저장 단추로 저장된다 -->
-      <h1 data-i18n="vaultHeading"></h1>
-      <p class="lead" data-i18n="vaultLead"></p>
-      <section class="server vault">
-        <div class="row">
-          <span class="name" data-i18n="vaultFolder"></span>
-          <span id="vault-name" class="value"></span>
+        <div class="actions">
+          <button id="reset" type="button" data-i18n="reset"></button>
           <span class="spacer"></span>
-          <button id="vault-pick" type="button" data-i18n="vaultPick"></button>
-          <button id="vault-forget" type="button" data-i18n="vaultForget" hidden></button>
+          <span id="saved" class="status" role="status"></span>
+          <button id="save" type="button" class="primary" data-i18n="save"></button>
         </div>
-        <div class="row">
-          <span class="name" data-i18n="vaultPermission"></span>
-          <span id="vault-permission" class="status" role="status"></span>
-          <button id="vault-grant" type="button" data-i18n="vaultGrant" hidden></button>
-          <span id="vault-grant-hint" class="status" data-i18n="vaultGrantHint" hidden></span>
-        </div>
-        <label><span data-i18n="vaultSubfolder"></span> <input id="notes-folder" type="text" spellcheck="false" /></label>
-        <p class="status" data-i18n="vaultTwoStep"></p>
-      </section>
-
-      <div class="actions">
-        <button id="reset" type="button" data-i18n="reset"></button>
-        <span class="spacer"></span>
-        <span id="saved" class="status" role="status"></span>
-        <button id="save" type="button" class="primary" data-i18n="save"></button>
-      </div>
-    </main>
+      </main>
+    </div>
 
     <template id="server-template">
       <section class="server">
         <label><span data-i18n="fieldName"></span> <input name="name" type="text" /></label>
-        <label
-          ><span data-i18n="fieldUrl"></span>
+        <label>
+          <span data-i18n="fieldUrl"></span>
           <input name="baseUrl" type="url" placeholder="http://127.0.0.1:11434/v1" spellcheck="false" />
         </label>
-        <label
-          ><span data-i18n="fieldKey"></span>
+        <label>
+          <span data-i18n="fieldKey"></span>
           <input name="apiKey" type="password" data-i18n-placeholder="keyPlaceholder" autocomplete="off" spellcheck="false" />
         </label>
-        <label
-          ><span data-i18n="fieldModels"></span>
+        <label>
+          <span data-i18n="fieldModels"></span>
           <input name="models" type="text" data-i18n-placeholder="modelsPlaceholder" spellcheck="false" />
         </label>
         <label>
@@ -79,9 +104,9 @@
           <input name="concurrency" type="number" min="1" max="8" step="1" data-i18n-aria-label="fieldConcurrency" />
           <small class="status" data-i18n="concurrencyHint"></small>
         </label>
-        <label
-          ><span data-i18n="fieldBody"></span>
-          <textarea name="body" rows="4" spellcheck="false" placeholder="{}"></textarea>
+        <label class="tall">
+          <span data-i18n="fieldBody"></span>
+          <textarea name="body" rows="3" spellcheck="false" placeholder="{}"></textarea>
         </label>
         <div class="row">
           <button name="test" type="button" data-i18n="test"></button>
