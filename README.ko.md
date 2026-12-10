@@ -36,6 +36,12 @@ git 이 없으면 GitHub 에서 **Code → Download ZIP** 으로 받아 압축�
 
 번역문은 브라우저를 닫을 때까지 기억한다. 새로고침하거나 같은 글을 다시 열어도 모델에 다시 묻지 않는다. 새로 번역받으려면 아이콘 → **다시 번역**.
 
+## PDF 요약 · 분석
+
+보고 있는 PDF 탭에서 **Alt+S**를 누르면 바로 요약한다. 확장 아이콘을 누르면 현재 문서를 인식해 **이 PDF 요약**과 **이 PDF 분석**을 표시한다. 결과는 원문 옆 사이드 패널에 열린다. 사이드 패널을 열 수 없는 환경에서는 결과를 별도 탭에 표시한다. PDF 본문은 브라우저에서 추출하고 제목과 텍스트를 선택한 분석 모델에 보낸다.
+
+컴퓨터에 저장된 PDF는 확장 세부정보에서 **파일 URL에 대한 액세스 허용**을 한 번 켜면 현재 탭에서 읽는다. 웹사이트가 만든 임시 PDF(`blob:`)도 탭에서 직접 읽고, 로그인이 필요한 웹 주소는 기존 로그인 쿠키로 원본을 요청한다. 결과에는 읽은 페이지 범위와 글자 수가 표시된다. 스캔본은 OCR을 거친 뒤, 암호가 걸린 파일은 잠금을 해제한 뒤 사용할 수 있다. 표나 다단 문서는 저장된 텍스트 순서가 화면의 읽기 순서와 다를 수 있다.
+
 ## 요약 · 분석
 
 보고 있는 글을 URL 복사해서 AI한테 붙여 넣는 대신:
@@ -171,8 +177,8 @@ OLLAMA_ORIGINS="chrome-extension://*" ollama serve
 
 ## 한계
 
-- 크롬 / 엣지 116 이상. 파이어폭스는 안 된다.
-- `chrome://` 페이지, 확장 스토어, 내장 PDF 보기에서는 안 된다.
+- 웹페이지 기능은 크롬 / 엣지 116 이상에서 쓸 수 있다. PDF 읽기는 크롬·엣지 158에서 검증했다. PDF.js의 호환 빌드는 크롬 125 이상을 지원 대상으로 안내한다. [PDF.js 브라우저 지원 범위](https://github.com/mozilla/pdf.js/wiki/Frequently-Asked-Questions#which-browsersenvironments-are-supported)
+- `chrome://` 페이지와 확장 스토어에서는 페이지 본문을 읽을 수 없다. PDF에서는 요약·분석을 지원하며 문단별 번역은 웹페이지에서 제공한다.
 - 본문 찾기는 규칙 기반이다. 글 목록이나 포털 화면에서는 엉뚱한 곳을 고를 수 있다.
 - 글이 아주 길면 앞 12만 자만 보낸다 (`lib/config.js` 의 `reader.maxChars`).
 - 패널이 페이지를 420px 덮는다.
@@ -201,6 +207,7 @@ lib/render.js        답(Markdown) → HTML
 lib/settings.js      서버 목록, 번역·분석 모델, 언어
 lib/vault.js         고른 폴더에 노트 읽고 쓰기
 popup/  options/     화면
+pdf/                 PDF 읽기 화면과 페이지별 본문 추출
 vendor/words/        @pierre/words 코어 (Markdown 변환기, WASM)
 _locales/            브라우저가 읽는 이름·설명
 ```
@@ -212,6 +219,7 @@ _locales/            브라우저가 읽는 이름·설명
 ```
 npm test               # 단위. node 22 이상만 있으면 됨
 npm run test:e2e:setup # 진짜 브라우저 + 가짜 모델: 첫 설치, 설정 화면, 언어
+npm run test:e2e:pdf   # 로그인 쿠키, 로컬·임시 PDF 탭, 한글 본문과 스캔본 안내
 npm run test:e2e:notes # 진짜 브라우저 + 가짜 모델: 인사이트, Obsidian 에 남기기 (가상 폴더에 쓴다)
 npm run test:e2e       # 진짜 브라우저 + 진짜 모델. config.local.json 필요
 npm run test:e2e:long  # 답이 늦게 오는 모델 (1분쯤 걸림)
@@ -219,4 +227,4 @@ npm run test:e2e:long  # 답이 늦게 오는 모델 (1분쯤 걸림)
 
 ## 라이선스
 
-MIT. `vendor/words/` 는 Apache-2.0 (그 폴더의 파일 참고).
+MIT. `vendor/words/`와 `vendor/pdfjs/`의 라이브러리는 Apache-2.0을 따른다. PDF 글꼴과 CMap의 라이선스는 각 자료 폴더에 포함되어 있다.

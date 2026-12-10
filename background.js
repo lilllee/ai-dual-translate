@@ -3,6 +3,7 @@
 // 켜기·끄기·멈춤·재개는 탭의 모든 프레임에 함께 알린다.
 // 아이콘을 누르면 팝업(popup/)이 뜬다: 거기서 켜고 끄고, 번역 모델과 분석 모델을 고른다. 단축키는 팝업 없이 바로 켜고 끈다.
 import { CONFIG } from "./lib/config.js";
+import { currentPdfUrl, openPdfReader, pdfRequestKey } from "./lib/pdf-tab.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { renderMarkdown } from "./lib/render.js";
@@ -37,9 +38,9 @@ const panelCssText = fetch(chrome.runtime.getURL("content/panel.css")).then((res
 chrome.commands.onCommand.addListener((command, tab) => {
   if (!tab?.id) return;
   if (command === "toggle-translation") toggleTab(tab.id);
-  else if (command === "summarize-page") openReader(tab.id, "summary");
-  else if (command === "analyze-page") openReader(tab.id, "analysis");
-  else if (command === "insight-page") openReader(tab.id, "insight");
+  else if (command === "summarize-page") readTab(tab, "summary");
+  else if (command === "analyze-page") readTab(tab, "analysis");
+  else if (command === "insight-page") readTab(tab, "insight");
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
@@ -53,8 +54,15 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("options/options.html?welcome=1") });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (tab?.id && READ_MENUS[info.menuItemId]) openReader(tab.id, READ_MENUS[info.menuItemId]);
+  if (tab?.id && READ_MENUS[info.menuItemId]) readTab(tab, READ_MENUS[info.menuItemId]);
 });
+
+async function readTab(tab, mode) {
+  const url = await currentPdfUrl(tab);
+  return url ? openPdfReader(tab.id, mode, url) : openReader(tab.id, mode);
+}
+
+chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(pdfRequestKey(id)));
 
 // 맨 위 프레임에 지금 상태를 묻는다. content script 가 없으면 null.
 async function tabState(tabId) {

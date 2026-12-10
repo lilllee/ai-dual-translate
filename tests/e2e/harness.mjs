@@ -70,7 +70,7 @@ class Cdp {
 }
 
 // lang: 브라우저 화면 언어 ("en-US" 등). 주지 않으면 이 PC 의 언어.
-export async function launch({ initialUrl = "about:blank", extensionDir = EXTENSION_DIR, lang } = {}) {
+export async function launch({ initialUrl = "about:blank", extensionDir = EXTENSION_DIR, lang, keepPage = () => false } = {}) {
   const browserPath = BROWSERS.find((p) => existsSync(p));
   if (!browserPath) throw new Error("브라우저 실행 파일을 찾지 못했습니다. BROWSER 환경변수로 지정하세요.");
 
@@ -129,7 +129,7 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
       const { type, targetId } = msg.params.targetInfo;
       if (type !== "page") return;
       while (creating > 0) await sleep(50); // 우리가 방금 연 탭인지 알 수 있을 때까지
-      if (ours.has(targetId)) return;
+      if (ours.has(targetId) || keepPage(msg.params.targetInfo.url)) return;
       strays.push(msg.params.targetInfo.url);
       cdp
         .send("Target.closeTarget", { targetId })

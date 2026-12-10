@@ -44,7 +44,7 @@ test("한국어와 영어에 같은 문구가 있고, 끼워 넣는 자리도 �
 });
 
 // 코드에서 쓰는 문구 이름: t("이름"), data-i18n="이름", data-i18n-속성="이름"
-const SOURCES = ["background.js", ...["lib", "content", "popup", "options"].flatMap((dir) => readdirSync(join(ROOT, dir)).map((f) => `${dir}/${f}`))].filter(
+const SOURCES = ["background.js", ...["lib", "content", "popup", "options", "pdf"].flatMap((dir) => readdirSync(join(ROOT, dir)).map((f) => `${dir}/${f}`))].filter(
   (path) => /\.(js|html)$/.test(path) && path !== "content/i18n.js",
 );
 const used = new Set(

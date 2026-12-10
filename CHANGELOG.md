@@ -2,6 +2,11 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.9.0 — 2026-12-09
+
+- Summarize or analyze a text PDF alongside its original tab. PDF.js extracts text on the device and the existing analysis model receives the text. The reader shows the page range and flags truncation or pages without extractable text.
+- The popup recognizes the current PDF tab, including local files with file access enabled and temporary blob URLs. Press **Alt+S** for a summary or choose **Analyze this PDF**. Web PDF requests can use existing sign-in cookies. Image-only scans require OCR and password-protected documents require an unlocked copy.
+
 ## 0.8.0 — 2026-12-09
 
 A tidier popup, settings page and reading panel. Nothing changes in how translation or reading works.

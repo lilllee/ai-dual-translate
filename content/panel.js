@@ -26,11 +26,31 @@
   let memo = ""; // 이 글에 붙이는 내 메모 (남길 때 노트 맨 앞에 들어간다)
   const MEMO_MAX = 1000;
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message?.type !== "dualtr:read") return;
-    open(message.mode in MODES ? message.mode : "summary");
-    sendResponse({ ok: true });
-  });
+  const pdfView = location.origin + location.pathname === chrome.runtime.getURL("pdf/reader.html");
+  if (pdfView) {
+    let expired = false;
+    globalThis.__dualtrPdfPanel = {
+      async show(found, nextMode) {
+        config = await chrome.runtime.sendMessage({ type: "dualtr:getConfig" });
+        if (expired) return;
+        article = found;
+        build();
+        await select(nextMode in MODES ? nextMode : "summary");
+        ui?.panel.focus();
+      },
+      reset() {
+        expired = true;
+        forget();
+        close();
+      },
+    };
+  } else {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      if (message?.type !== "dualtr:read") return;
+      open(message.mode in MODES ? message.mode : "summary");
+      sendResponse({ ok: true });
+    });
+  }
 
   // ---------- 열기 / 닫기 ----------
 
@@ -116,7 +136,7 @@
       tabs.append(ui.tabs[key]);
     }
     const closeButton = el("button", { type: "button", class: "close", "aria-label": t("close"), title: t("closeEsc"), text: "✕" });
-    closeButton.addEventListener("click", close);
+    closeButton.addEventListener("click", dismiss);
 
     const form = el("form", { class: "ask" }, ui.question, ui.ask);
     form.addEventListener("submit", (event) => {
@@ -142,6 +162,10 @@
       el("footer", {}, form, el("div", { class: "tools" }, ui.copy, ui.again)),
     );
     root.append(ui.panel);
+    if (pdfView) {
+      host.style.setProperty("width", "100%", "important");
+      ui.panel.style.width = "100%";
+    }
     document.documentElement.append(host);
 
     // 패널 안에서 누른 키가 페이지의 단축키로 새지 않게 한다 (페이지보다 먼저 받으려고 window 의 capture 단계).
@@ -164,7 +188,7 @@
     const focusedMode = target.dataset?.mode;
     const onTab = ui.tabs[focusedMode] === target;
     if (event.key === "Escape") {
-      close();
+      dismiss();
     } else if (onTab && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       select(focusedMode);
@@ -179,6 +203,11 @@
       event.preventDefault(); // Enter 로 묻기, Shift+Enter 로 줄바꿈
       askMore();
     }
+  }
+
+  function dismiss() {
+    if (pdfView) window.close();
+    else close();
   }
 
   function fitQuestion() {
@@ -562,9 +591,10 @@
       ui.meta.textContent = article.truncated
         ? t("metaTruncated", { chars: article.chars.toLocaleString(), total: article.totalChars.toLocaleString() })
         : t("metaChars", { chars: article.chars.toLocaleString() });
+      if (article.pageInfo) ui.meta.textContent = article.pageInfo + " · " + ui.meta.textContent;
       threads[mode].forEach((entry, index) => {
         ui.thread.append(entryNode(entry));
-        if (index === 0 && mode === "insight" && insightAnswer()) ui.thread.append(saveBar()); // 이어 물은 뒤에도 첫 답 아래에 있다
+        if (index === 0 && mode === "insight" && article.pageUrl && insightAnswer()) ui.thread.append(saveBar());
       });
     }
     restoreMemoCursor(typing);

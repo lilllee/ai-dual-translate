@@ -3,3 +3,6 @@ tests/ export-ignore
 .github/ export-ignore
 .sonarcloud.properties export-ignore
 .gitattributes export-ignore
+vendor/pdfjs/cmaps/*.bcmap -text
+vendor/pdfjs/standard_fonts/*.pfb -text
+vendor/pdfjs/standard_fonts/*.ttf -text

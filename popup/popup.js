@@ -1,5 +1,6 @@
 // 아이콘을 누르면 뜨는 화면: 이 탭의 번역을 켜고 끄고, 번역 모델과 분석 모델을 고른다.
 import { fetchModels, loadSettings, saveSettings } from "../lib/settings.js";
+import { currentPdfUrl, openPdfReader } from "../lib/pdf-tab.js";
 import "../content/i18n.js"; // 화면 문구
 
 const { t, localize } = globalThis.__dualtrI18n;
@@ -26,6 +27,14 @@ let settings;
 const tabId =
   Number(new URLSearchParams(location.search).get("tabId")) ||
   (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+const tab = tabId ? await chrome.tabs.get(tabId) : null;
+const pdf = await currentPdfUrl(tab);
+if (pdf) {
+  toggleButton.hidden = true;
+  document.querySelector("#summary").textContent = t("pdfSummary");
+  document.querySelector("#analysis").textContent = t("pdfAnalysis");
+  document.querySelector("#insight").textContent = t("pdfInsight");
+}
 
 document.querySelector("#settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
@@ -61,9 +70,13 @@ redoButton.addEventListener("click", () => {
 // 지금 보는 글의 요약·분석·인사이트: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
 for (const mode of ["summary", "analysis", "insight"]) {
   document.querySelector(`#${mode}`).addEventListener("click", async () => {
-    const opened = await chrome.runtime.sendMessage({ type: "dualtr:openReader", tabId, mode });
+    const opened = pdf ? await openPdfReader(tabId, mode, pdf) : await chrome.runtime.sendMessage({ type: "dualtr:openReader", tabId, mode });
     if (opened) window.close();
-    else showState({ available: false, active: false, paused: false });
+    else {
+      note.hidden = false;
+      note.textContent = !tab?.url && !(await chrome.extension.isAllowedFileSchemeAccess())
+        ? t("pdfFileAccessHint") : t("readerUnavailable");
+    }
   });
 }
 
@@ -93,11 +106,11 @@ function showRoles() {
 }
 
 function showState(state) {
-  toggleButton.disabled = !state.available;
+  toggleButton.disabled = !!pdf || !state.available;
   toggleButton.classList.toggle("on", state.active);
   toggleButton.textContent = state.active ? t("toggleOff") : t("toggleOn");
-  redoButton.hidden = !state.active;
-  note.hidden = state.available && !state.paused;
+  redoButton.hidden = !!pdf || !state.active;
+  note.hidden = !!pdf || (state.available && !state.paused);
   note.textContent = !state.available ? t("popupUnavailable") : t("popupPaused");
 }
 

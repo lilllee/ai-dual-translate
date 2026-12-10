@@ -6,6 +6,19 @@
 (() => {
   const MESSAGES = {
     en: {
+      pdfSummary: "Summarize this PDF",
+      pdfAnalysis: "Analyze this PDF",
+      pdfInsight: "Insights from this PDF",
+      pdfFileAccess: "Enable “Allow access to file URLs” in the extension details, then try again from this PDF tab.",
+      pdfFileAccessHint: "This tab cannot be read. For a local PDF, enable “Allow access to file URLs” in the extension details.",
+      readerUnavailable: "The extension cannot read this tab.",
+      pdfReading: "Reading PDF text…",
+      pdfFailed: "The extension could not read the PDF at this tab’s address. Refresh the source tab and try again.",
+      pdfPassword: "This PDF is password-protected. Analysis requires an unlocked document.",
+      pdfNoText: "No text was found. Scanned pages need OCR before they can be analyzed.",
+      pdfExpired: "The source tab changed. Open the reader again from the PDF you want to read.",
+      pdfPages: "Pages {first}–{last} of {pages}",
+      pdfEmptyPages: "Pages without extractable text ({count})",
       // 공통
       retry: "Try again",
       close: "Close",
@@ -150,6 +163,19 @@
     },
 
     ko: {
+      pdfSummary: "이 PDF 요약",
+      pdfAnalysis: "이 PDF 분석",
+      pdfInsight: "이 PDF의 인사이트",
+      pdfFileAccess: "확장 세부정보에서 ‘파일 URL에 대한 액세스 허용’을 켠 뒤 이 PDF 탭에서 다시 시도하세요.",
+      pdfFileAccessHint: "현재 탭을 읽을 수 없습니다. 로컬 PDF라면 확장 세부정보에서 ‘파일 URL에 대한 액세스 허용’을 켜세요.",
+      readerUnavailable: "확장이 현재 탭의 본문에 접근할 수 없습니다.",
+      pdfReading: "PDF 본문을 읽는 중…",
+      pdfFailed: "현재 탭 주소에서 PDF 원본을 읽을 수 없습니다. 원본 탭을 새로고침한 뒤 다시 시도하세요.",
+      pdfPassword: "암호로 보호된 PDF입니다. 분석하려면 잠금이 해제된 문서가 필요합니다.",
+      pdfNoText: "추출할 텍스트가 없습니다. 스캔한 페이지는 문자 인식(OCR) 후 분석할 수 있습니다.",
+      pdfExpired: "원본 탭이 바뀌었습니다. 읽으려는 PDF에서 패널을 다시 여세요.",
+      pdfPages: "전체 {pages}쪽 중 {first}–{last}쪽",
+      pdfEmptyPages: "텍스트를 추출할 수 없는 페이지 {count}쪽",
       retry: "다시 시도",
       close: "닫기",
       actSummary: "이 글 요약",

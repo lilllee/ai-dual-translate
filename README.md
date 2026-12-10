@@ -36,6 +36,12 @@ Only paragraphs on screen are translated. It continues as you scroll. Menus, but
 
 Translations are remembered until you close the browser, so reloading a page or opening it again does not ask the model again. For a fresh translation: icon → **Translate again**.
 
+## PDF summary and analysis
+
+Press **Alt+S** on the PDF you are viewing for a summary, or choose **Summarize this PDF** or **Analyze this PDF** from the extension popup. The result opens beside the document, or in a separate tab if the browser cannot open the side panel. PDF.js reads the file locally and sends the title and extracted text to your selected analysis model.
+
+For local PDF tabs, turn on **Allow access to file URLs** once in the extension details. The reader also reads temporary PDFs (`blob:`) directly from their tab and uses existing sign-in cookies when requesting web PDFs. The reader shows the page range and character count. Image-only scans need OCR first, and password-protected files need an unlocked copy. Text in tables and multi-column layouts follows the order stored in the PDF.
+
 ## Summary · analysis
 
 Instead of copying the URL into a chatbot:
@@ -170,8 +176,8 @@ Most testing has been English → Korean. Other languages use the same prompts a
 
 ## Limits
 
-- Chrome / Edge 116 or newer. Firefox is not supported.
-- Does not work on `chrome://` pages, the extension store, or the built-in PDF viewer.
+- Web page features support Chrome / Edge 116 and newer. PDF reading was tested on Chrome and Edge 158. The upstream PDF.js legacy build lists support for Chrome 125 and newer. [PDF.js browser support](https://github.com/mozilla/pdf.js/wiki/Frequently-Asked-Questions#which-browsersenvironments-are-supported)
+- Page reading is unavailable on `chrome://` pages and the extension store. PDFs support reading and analysis. Inline paragraph translation is available on web pages.
 - The article finder is rule-based. On list pages and portals it can pick the wrong block.
 - Very long articles are cut at 120,000 characters (`reader.maxChars` in `lib/config.js`).
 - The panel covers 420px of the page.
@@ -201,6 +207,7 @@ lib/render.js        answer (Markdown) → HTML
 lib/settings.js      servers, translation and analysis models, language
 lib/vault.js         reads and writes notes in the chosen folder
 popup/  options/     screens
+pdf/                 PDF reading screen and page text extraction
 vendor/words/        @pierre/words core (Markdown renderer, WASM)
 _locales/            name and description for the browser
 ```
@@ -212,6 +219,7 @@ No build step, no npm dependencies.
 ```
 npm test               # unit. needs only node 22+
 npm run test:e2e:setup # real browser, fake model: first run, settings page, languages
+npm run test:e2e:pdf   # signed-in, local and blob PDF tabs, Korean text and empty pages
 npm run test:e2e:notes # real browser, fake model: insights, saving to Obsidian (writes to a virtual folder)
 npm run test:e2e       # real browser + real model. needs config.local.json
 npm run test:e2e:long  # a model that answers late (about a minute)
@@ -219,4 +227,4 @@ npm run test:e2e:long  # a model that answers late (about a minute)
 
 ## License
 
-MIT. `vendor/words/` is Apache-2.0 (see the files there).
+MIT. The libraries in `vendor/words/` and `vendor/pdfjs/` use Apache-2.0. Additional licenses for PDF fonts and CMaps accompany those resources.
