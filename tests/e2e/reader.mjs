@@ -194,6 +194,14 @@ try {
   check("패널은 화면 오른쪽에 위에서 아래까지 붙는다", box.right === 0 && box.top === 0 && box.height === box.vh && box.width === 420, JSON.stringify(box));
 
   // ===== [2] 무엇을 보냈나 =====
+  const bodyShown = () => r.q("(() => { const box = root.querySelector('.body'); return { open: box.open, text: root.querySelector('.bodytext').textContent }; })()");
+  const shut = await bodyShown();
+  await r.click(".body summary");
+  await waitFor("본문 펼침", async () => (await bodyShown()).text !== "", 5000).catch(() => {});
+  const spread = await bodyShown();
+  check("누르면 읽은 본문이 그대로 펼쳐진다", !shut.open && shut.text === "" && spread.open && spread.text.includes("BODYMARK1") && readRequests[0].first.includes(spread.text), `${shut.open} ${JSON.stringify(spread).slice(0, 200)}`);
+  await r.click(".body summary");
+
   await step("[2] 모델에게 보낸 글", p);
   const sent = readRequests[0];
   check("요청은 한 번만 나갔다", readRequests.length === 1, String(readRequests.length));

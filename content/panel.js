@@ -118,7 +118,9 @@
       tabs: {},
       model: el("span", { class: "model" }),
       title: el("p", { class: "title" }),
-      meta: el("p", { class: "meta" }),
+      meta: el("span", { class: "meta" }),
+      body: el("details", { class: "body" }), // 읽은 본문: 무엇을 보고 답했는지 펼쳐 볼 수 있다
+      bodyText: el("div", { class: "bodytext", tabindex: "0", role: "region", "aria-label": t("bodyShow") }),
       scroll: el("div", { class: "scroll" }),
       thread: el("div", { class: "thread", id: "reader-answer", role: "tabpanel", "aria-live": "polite" }),
       question: el("textarea", { rows: "1", placeholder: t("askPlaceholder"), "aria-label": t("askPlaceholder") }),
@@ -150,7 +152,9 @@
     ui.copy.addEventListener("click", copyAnswer);
     ui.again.addEventListener("click", () => (ports[mode] ? stop(mode) : restart()));
 
-    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.meta), ui.thread);
+    ui.body.append(el("summary", {}, ui.meta, el("span", { class: "peek", text: t("bodyShow") })), ui.bodyText);
+    ui.body.addEventListener("toggle", fillBody);
+    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.body), ui.thread);
     for (const type of ["wheel", "touchmove", "pointerdown"]) {
       ui.scroll.addEventListener(type, () => (pinned = false), { passive: true }); // 사용자가 직접 스크롤한다
     }
@@ -569,11 +573,20 @@
     return entry.rendering;
   }
 
+  // 본문은 펼쳤을 때만 넣는다 (긴 글은 12만 자다). 글자로만 넣으므로 웹 페이지의 글이 패널 안에서 HTML 로 읽히지 않는다.
+  function fillBody() {
+    if (!ui) return;
+    const text = ui.body.open ? (article?.text ?? "") : "";
+    if (ui.bodyText.textContent !== text) ui.bodyText.textContent = text;
+  }
+
   function draw() {
     if (!host) return;
     const readingAt = ui.scroll.scrollTop; // 다시 그려도 읽던 자리는 그대로
     const typing = memoCursor();
     ui.thread.textContent = "";
+    ui.body.hidden = !article || !!article.missing;
+    if (ui.body.hidden) ui.body.open = false;
 
     if (!article) {
       ui.title.textContent = document.title;
@@ -592,6 +605,7 @@
         ? t("metaTruncated", { chars: article.chars.toLocaleString(), total: article.totalChars.toLocaleString() })
         : t("metaChars", { chars: article.chars.toLocaleString() });
       if (article.pageInfo) ui.meta.textContent = article.pageInfo + " · " + ui.meta.textContent;
+      fillBody();
       threads[mode].forEach((entry, index) => {
         ui.thread.append(entryNode(entry));
         if (index === 0 && mode === "insight" && article.pageUrl && insightAnswer()) ui.thread.append(saveBar());

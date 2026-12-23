@@ -85,6 +85,7 @@
       noArticleHint: "Open a single article rather than a list or a search results page, then try again.",
       metaChars: "{chars} characters",
       metaTruncated: "The article is long: read the first {chars} characters of {total}.",
+      bodyShow: "Text that was read",
 
       // 인사이트 아래: Obsidian 에 남기기, 공유용 복사
       noteSave: "Save to Obsidian",
@@ -238,6 +239,7 @@
       noArticleHint: "글 목록이나 검색 결과가 아니라 글 하나를 연 화면에서 다시 열어 보세요.",
       metaChars: "본문 {chars}자",
       metaTruncated: "본문이 길어 앞부분 {chars}자만 읽었습니다 (전체 {total}자)",
+      bodyShow: "읽은 본문",
 
       noteSave: "Obsidian에 남기기",
       noteSaving: "남기는 중…",

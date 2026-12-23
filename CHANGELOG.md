@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.11.0 — 2026-12-23
+
+- **See what was read**: the line with the article length at the top of the panel opens the exact text that was sent to the model.
+
 ## 0.10.0 — 2026-12-23
 
 - **Comments are left out on discussion sites**: a comment section is recognized by its heading ("댓글과 토론", "12 Comments", "Hacker News 의견들") or by the name of its box, even when it is longer than the article. Before, such comments were summarized together with the article and saved in the note. When the post itself is shorter than 200 characters, the discussion is the content and is read.
