@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>기존 편집기는 사라지고 있다 | 링크모음</title>
+  </head>
+  <body>
+    <!-- 댓글이 본문보다 긴 토론 사이트. 주소에 ?named 가 있으면 댓글 상자에 이름이 있고, 없으면 "댓글과 토론" 제목뿐이다.
+         ?ask 가 있으면 본문이 한 줄뿐인 질문 글이다. -->
+    <main>
+      <div class="topic">
+        <div class="topictitle"><a href="https://editor.example.com/blog/focus?utm_source=board"><h1 style="display: inline">기존 편집기는 사라지고 있다</h1></a> <span>(editor.example.com)</span></div>
+        <div class="info">1P by click 43분전 | 댓글 9개</div>
+        <div id="body"></div>
+      </div>
+      <div id="replies"></div>
+    </main>
+    <script>
+      const ask = location.search.includes("ask");
+      const named = location.search.includes("named");
+      const repeat = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1)).join("");
+      document.querySelector("#body").innerHTML = ask
+        ? "<p>POSTMARK1 다들 어떤 편집기를 쓰시나요?</p>"
+        : `<ul>${repeat(5, (i) => `<li>POSTMARK${i} 편집기 회사가 여러 언어와 저장소를 한 화면에서 다루는 새 제품을 내년부터 내놓겠다고 발표했다.</li>`)}</ul>`;
+      const talk = repeat(30, (i) => `<li>REPLYMARK${i} 이 회사의 편집기를 오래 써 왔는데 이번 발표는 걱정과 기대가 반반이라는 긴 의견을 적어 둔다.</li>`);
+      const box = document.querySelector("#replies");
+      box.removeAttribute("id");
+      if (named) box.className = "commentsTable";
+      box.innerHTML = named ? `<ul>${talk}</ul>` : `<h2>댓글과 토론</h2><h4>Hacker News 의견들</h4><ul>${talk}</ul>`;
+    </script>
+  </body>
+</html>

@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.10.0 — 2026-12-23
+
+- **Comments are left out on discussion sites**: a comment section is recognized by its heading ("댓글과 토론", "12 Comments", "Hacker News 의견들") or by the name of its box, even when it is longer than the article. Before, such comments were summarized together with the article and saved in the note. When the post itself is shorter than 200 characters, the discussion is the content and is read.
+
 ## 0.9.4 — 2026-12-23
 
 - **The same article with tracking tags in its address is the same article**: `utm_…`, `fbclid`, `gclid` and similar, and `ref=` followed by a site name, are ignored when checking whether an article was already saved. Everything else in the address (`topic?id=…`, `ref=main`) still counts. The note keeps the address you saved from.

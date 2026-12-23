@@ -78,10 +78,32 @@
       const start = blocks.findIndex(isTitle);
       if (start < 0 || start >= end) continue;
       const lead = blocks.slice(start + 1, end);
-      const chars = lead.filter(isContent).reduce((sum, block) => sum + block.text.length, 0);
-      return chars >= LEAD_MIN ? lead : [];
+      return contentChars(lead) >= LEAD_MIN ? lead : [];
     }
     return [];
+  }
+
+  // 댓글 묶음의 제목. 아래의 것은 이 말만으로 댓글인 줄 안다: "댓글과 토론", "댓글 12개", "12 Comments", "Hacker News 의견들".
+  const COMMENTS_SURE =
+    /^(댓글과 토론|(댓글|답글|의견) ?[(（]?\d+[)）]?개?|\d+개의 (댓글|답글|의견)|(hacker news|lobste\.?rs|reddit) (의견|댓글|comments?)들?|\d+ (comments?|responses?|replies)|(comments?|responses?|replies|discussion) ?[(（]\d+[)）]|leave a (comment|reply)|コメント ?[(（]?\d+[)）]?件?|(评论|評論) ?[(（]?\d+[)）]?条?)$/;
+  // 이 말만으로는 모른다: 코딩 규칙을 적은 글에도 "Comments" 절이 있다. 그 뒤에 같은 단계의 절이 더 없을 때만 댓글로 본다.
+  const COMMENTS_MAYBE = /^(댓글|답글|comments?|responses?|replies|コメント|评论|評論)$/;
+  const COMMENTS_AFTER = 200; // 앞에 본문이 이만큼은 있어야 댓글을 뺀다: 질문 한 줄에 답이 달린 글은 토론이 곧 내용이다
+  const contentChars = (blocks) => blocks.filter(isContent).reduce((sum, block) => sum + block.text.length, 0);
+
+  // 제목("댓글과 토론")부터 그 절이 끝나는 곳까지를 뺀다.
+  function withoutCommentSection(blocks) {
+    for (let at = 0; at < blocks.length; at++) {
+      const { kind, level, text } = blocks[at];
+      if (kind !== "heading" || text.length > 40) continue;
+      const sure = COMMENTS_SURE.test(fold(text));
+      if (!sure && !COMMENTS_MAYBE.test(fold(text))) continue;
+      const next = blocks.findIndex((block, i) => i > at && block.kind === "heading" && block.level <= level);
+      if (!sure && next >= 0) continue;
+      if (contentChars(blocks.slice(0, at)) < COMMENTS_AFTER) return blocks;
+      return [...blocks.slice(0, at), ...withoutCommentSection(next < 0 ? [] : blocks.slice(next))];
+    }
+    return blocks;
   }
 
   // 프레임별 결과 중 하나를 고른다. 보통은 맨 위 프레임이지만, 본문이 iframe 안에 있는 블로그도 있다.
@@ -109,6 +131,9 @@
   const NOISE_ANYWHERE =
     /^(.*[_-])?(comments?|disqus|sidebar|related|recommend(ed|ations?)?|newsletter|subscribe|cookies?|consent|popup|modal|advert(isement)?s?|sponsor(ed)?|promo(tion)?s?|breadcrumbs?|pagination)([_-].*)?$/i;
   const NOISE_AT_START = /^(tags?|ads?|toc|share|sharing|social|widgets?|footer|reply|replies)([_-].*)?$/i;
+  // 댓글 상자의 이름 ("comment-list", "commentTD"). "comments-open" 처럼 상태를 적은 이름은 글 전체에 붙는다.
+  const COMMENT_NAME = /^((.*[_-])?([Cc]omments?|disqus)([_-].*)?|[Cc]omments?[A-Z].*|(reply|replies)([_-].*)?)$/;
+  const COMMENT_STATE = /^(has|with|no|show|hide)[_-]|[_-](open|opened|closed|enabled|disabled|on|off)$/i;
 
   function extract(doc = document, { maxChars = Infinity } = {}) {
     const body = doc.body;
@@ -187,8 +212,12 @@
     }
     if (blocks.length === 0) return null;
 
+    const ogTitle = doc.querySelector('meta[property="og:title"]')?.content?.trim() ?? "";
+    const pageTitles = [ogTitle, doc.title].map(fold).filter(Boolean);
+
     // 2) 댓글·사이드바 같은 상자에 든 글을 뺀다. 단, 그 이름이 붙은 상자가 사실은 본문을 품고 있으면
     //    (페이지 글의 절반 이상이거나 안에 article·h1 이 있으면) 빼지 않는다.
+    //    댓글 상자는 절반이 넘어도 뺀다: 제목과 그 상자 사이에 본문이 따로 있으면 그 상자는 본문이 아니다.
     const sumInto = (map, list, amount) => {
       for (const block of list) {
         for (let el = block.el; el; el = el.parentElement) {
@@ -201,22 +230,36 @@
     sumInto(allChars, blocks, (block) => block.text.length);
     const total = allChars.get(body) ?? 0;
     const noisy = new Map();
+    const commentBoxes = new Set(); // 댓글이라서 뺀 상자
+    const leadBefore = (element) => leadBlocks(blocks.map((block) => ({ ...block, inRoot: element.contains(block.el) })), pageTitles);
     const isNoise = (element) => {
       let noise = noisy.get(element);
       if (noise === undefined) {
         const names = `${element.id} ${typeof element.className === "string" ? element.className : ""}`.split(/\s+/);
-        noise =
-          names.some((name) => NOISE_ANYWHERE.test(name) || NOISE_AT_START.test(name)) &&
-          (allChars.get(element) ?? 0) <= total * 0.5 &&
-          !element.querySelector(`${MAIN}, h1`);
+        const comments = names.some((name) => COMMENT_NAME.test(name) && !COMMENT_STATE.test(name));
+        if ((allChars.get(element) ?? 0) <= total * 0.5) {
+          noise =
+            (comments || names.some((name) => NOISE_ANYWHERE.test(name) || NOISE_AT_START.test(name))) && !element.querySelector(`${MAIN}, h1`);
+        } else {
+          noise = comments && !element.querySelector("h1") && contentChars(leadBefore(element)) >= COMMENTS_AFTER;
+        }
+        if (noise && comments) commentBoxes.add(element);
         noisy.set(element, noise);
       }
       return noise;
     };
-    blocks = blocks.filter((block) => {
-      for (let el = block.el; el && el !== body; el = el.parentElement) if (isNoise(el)) return false;
-      return true;
-    });
+    const all = blocks;
+    const isIn = (test) => (block) => {
+      for (let el = block.el; el && el !== body; el = el.parentElement) if (test(el)) return true;
+      return false;
+    };
+    const quiet = all.filter((block) => !isIn(isNoise)(block));
+    blocks = withoutCommentSection(quiet);
+    // 댓글을 빼고 남은 것이 거의 없으면 토론이 곧 내용이다 (질문 한 줄에 답이 달린 글): 댓글을 도로 넣는다.
+    if (contentChars(blocks) < COMMENTS_AFTER && commentBoxes.size > 0) {
+      const kept = new Set([...quiet, ...all.filter(isIn((el) => commentBoxes.has(el)))]);
+      blocks = all.filter((block) => kept.has(block));
+    }
     if (blocks.length === 0) return null;
 
     // 3) 본문 글자의 대부분을 품은 가장 안쪽 상자를 고른다. 링크뿐인 줄·짧은 줄은 무게에 넣지 않는다.
@@ -231,8 +274,6 @@
 
     // 4) 그 상자 안의 글을 순서대로 잇는다 (상자 앞에 본문이 남았으면 그것부터).
     //    링크만 모인 짧은 줄(태그·공유 단추 줄)은 뺀다.
-    const ogTitle = doc.querySelector('meta[property="og:title"]')?.content?.trim() ?? "";
-    const pageTitles = [ogTitle, doc.title].map(fold).filter(Boolean);
     for (const block of blocks) block.inRoot = root.contains(block.el);
     const kept = [...leadBlocks(blocks, pageTitles), ...blocks.filter((block) => block.inRoot)].filter(
       (block) => block.kind === "heading" || !(block.linkChars > block.text.length * 0.7 && block.text.length < 100),
@@ -259,5 +300,5 @@
     return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated };
   }
 
-  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, pickFrame };
+  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, pickFrame };
 })();

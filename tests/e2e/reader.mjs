@@ -21,7 +21,7 @@ function check(name, ok, detail = "") {
 
 // ---------- 가짜 모델 서버 + 검사용 페이지 ----------
 
-const PAGES = ["article.html", "article-div.html", "article-frame.html", "article-old.html", "article-comments.html", "empty.html"];
+const PAGES = ["article.html", "article-div.html", "article-frame.html", "article-old.html", "article-comments.html", "article-thread.html", "empty.html"];
 const readRequests = []; // 읽기 패널이 보낸 요청
 const translateRequests = [];
 let modelsDelayMs = 0; // 모델 목록을 늦게 보내 볼 때만 올린다 (팝업이 목록을 받기 전의 모습을 보려고)
@@ -408,6 +408,25 @@ try {
   check("댓글이 훨씬 길어도 글쓴이의 글을 빼놓지 않는다", talk.includes("LEADMARK1") && talk.includes("LEADMARK2") && talk.indexOf("LEADMARK2") < talk.indexOf("TALKMARK1"), talk.slice(0, 400));
   check("메뉴와 바닥글은 보내지 않는다", !talk.includes("NAVMARK") && !talk.includes("AFTERMARK"), talk);
   await c.close();
+
+  // 댓글을 알아볼 수 있는 페이지: 제목("댓글과 토론")이나 상자의 이름으로
+  const extractAt = async (path) => {
+    const page = await openPage(origin + path);
+    await step(`     ${path}`, page);
+    const at = readRequests.length;
+    await command("summarize-page", origin + path);
+    await waitFor("요청", () => readRequests.length > at, 10000).catch(() => {});
+    await page.close();
+    return readRequests[at]?.first ?? "";
+  };
+  for (const path of ["/article-thread.html", "/article-thread.html?named"]) {
+    const thread = await extractAt(path);
+    check("댓글은 빼고 본문만 보낸다", thread.includes("POSTMARK1") && thread.includes("POSTMARK5") && !thread.includes("REPLYMARK"), thread.slice(0, 500));
+  }
+  for (const path of ["/article-thread.html?ask", "/article-thread.html?ask&named"]) {
+    const thread = await extractAt(path);
+    check("본문이 한 줄뿐인 질문 글은 토론을 읽는다", thread.includes("REPLYMARK1 ") && thread.includes("REPLYMARK30"), thread.slice(0, 500));
+  }
 
   const fUrl = origin + "/article-frame.html";
   const f = await openPage(fUrl);

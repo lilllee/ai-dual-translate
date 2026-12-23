@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../content/article.js";
 
-const { formatBlocks, truncateText, dominantNode, leadBlocks, pickFrame } = globalThis.__dualtrArticle;
+const { formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, pickFrame } = globalThis.__dualtrArticle;
 
 // ---------- 본문 글 만들기 ----------
 
@@ -123,6 +123,34 @@ test("제목과 고른 상자 사이에 글쓴이·날짜 줄이나 링크뿐이
 test("사이트 이름이나, 제목으로 시작할 뿐인 긴 글은 제목 줄이 아니다", () => {
   assert.deepEqual(lead([piece("어떤 사이트", { kind: "heading", level: 1 }), body, talk]), []);
   assert.deepEqual(lead([piece(`개발자가 문서를 잘 쓰려면 ${"무엇을 해야 하는지 적은 긴 글입니다. ".repeat(8)}`), body, talk]), []);
+});
+
+// ---------- 댓글 빼기 ----------
+
+const head = (text, level = 2) => piece(text, { kind: "heading", level });
+const long = piece("글쓴이가 쓴 본문입니다. ".repeat(20));
+const texts = (blocks) => withoutCommentSection(blocks).map((block) => block.text);
+
+test("댓글 묶음의 제목부터 끝까지 뺀다", () => {
+  for (const title of ["댓글과 토론", "댓글 12개", "댓글 (3)", "Hacker News 의견들", "12 Comments", "Comments (4)", "Comments", "댓글"]) {
+    assert.deepEqual(texts([long, head(title), talk, head("답글의 소제목", 4), talk]), [long.text], title);
+  }
+});
+
+test("댓글 뒤에 같은 단계의 절이 이어지면 거기서부터는 남긴다", () => {
+  assert.deepEqual(texts([long, head("댓글 3개"), talk, head("편집자 덧붙임"), body]), [long.text, "편집자 덧붙임", body.text]);
+});
+
+test("글의 한 절일 뿐인 'Comments' 와 'Discussion' 은 남긴다", () => {
+  const guide = [long, head("Comments"), body, head("Naming"), body];
+  assert.equal(texts(guide).length, guide.length);
+  const paper = [long, head("Discussion"), body];
+  assert.equal(texts(paper).length, paper.length);
+  assert.equal(texts([long, piece("댓글 3개"), body]).length, 3); // 제목이 아닌 줄
+});
+
+test("앞에 본문이 거의 없으면 댓글을 남긴다 (토론이 곧 내용인 글)", () => {
+  assert.equal(texts([piece("어떻게들 하시나요?"), head("댓글과 토론"), talk, talk]).length, 4);
 });
 
 // ---------- 여러 프레임 중 고르기 ----------
