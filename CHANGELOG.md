@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.9.3 — 2026-12-23
+
+- **Related notes are stricter**: when two notes share only one tag, they are linked only if that tag is rare in the folder (on one other note, or on 4% of them at most). Broad tags such as `AI-Safety` or `AI-Agents` alone no longer connect articles that have little to do with each other. Notes already written are not changed.
+
 ## 0.9.2 — 2026-12-23
 
 - **Overwriting a note keeps what is yours**: the date it was first saved, tags and other properties, **My note**, sections you made (`#` or `##`), lines you added under **Related**, and what you wrote after the article. A memo typed in the panel is added below the one already there. Before, the whole file was written anew.

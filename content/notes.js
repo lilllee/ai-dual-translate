@@ -15,6 +15,7 @@
   const KEYWORD_MAX_WORDS = 5; // 이보다 길면 키워드가 아니라 문장이다
   const KEYWORDS_MAX = 7;
   const RELATED_MAX = 3; // 노트에 잇는 관련 글 수: 많으면 읽지 않는다
+  const RARE_SHARE = 0.04; // 이만큼의 노트에만 붙은 태그가 드문 태그다 (노트가 적을 때는 한 글에만 붙은 태그)
 
   const pad = (n) => String(n).padStart(2, "0");
   const lower = (text) => text.toLowerCase();
@@ -468,6 +469,7 @@
 
   // 전에 남긴 노트 가운데 이 글과 태그가 겹치는 것: [{ file, title, date, url, shared }].
   //   notes: 폴더의 노트들 [{ name, url, keywords }], keywords: 이 글의 태그, url: 이 글의 주소 (다시 남길 때 자기 자신을 빼려고)
+  // 태그가 하나만 겹친 글은 그 태그가 드물 때만 잇는다: 여러 글에 붙은 "AI-Safety" 하나로는 음성 모델 글과 국제 정치 글이 이어진다.
   // 겹치는 태그가 많은 순. 같으면 드문 태그가 겹친 글이 먼저다 (어디에나 붙는 태그보다 몇 글에만 붙은 태그가 더 많이 알려 준다).
   // 그것도 같으면 최근 글 (이름 앞의 날짜).
   function relatedNotes(notes, keywords, { url = "", max = RELATED_MAX } = {}) {
@@ -477,12 +479,14 @@
     const spread = new Map(); // 태그 → 그 태그가 붙은 노트 수
     for (const note of others) for (const tag of new Set(note.keywords.map(lower))) spread.set(tag, (spread.get(tag) ?? 0) + 1);
 
+    const rareTag = (tag) => spread.get(lower(tag)) <= Math.max(1, others.length * RARE_SHARE);
+
     const found = [];
     for (const note of others) {
       if (!linkable(note.name)) continue;
       const has = new Set(note.keywords.map(lower));
       const shared = mine.filter((tag) => has.has(lower(tag)));
-      if (shared.length === 0) continue;
+      if (shared.length === 0 || (shared.length === 1 && !rareTag(shared[0]))) continue;
       const dated = /^(\d{4}-\d{2}-\d{2}) (.+)$/.exec(stemOf(note.name));
       found.push({
         rare: shared.reduce((sum, tag) => sum + 1 / spread.get(lower(tag)), 0),

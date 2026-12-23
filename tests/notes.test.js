@@ -369,19 +369,35 @@ test("관련 글: 겹치는 태그가 많은 순, 같으면 드문 태그가 겹
   ];
   assert.deepEqual(relatedNotes(notes, ["LLM", "eval"]), [
     { file: "2026-11-01 A.md", title: "A", date: "2026-11-01", url: "https://e.com/a", shared: ["LLM", "eval"] },
-    { file: "2026-11-05 E.md", title: "E", date: "2026-11-05", url: "https://e.com/e", shared: ["eval"] }, // eval 은 두 글, LLM 은 세 글에 있다
-    { file: "2026-11-04 D.md", title: "D", date: "2026-11-04", url: "https://e.com/d", shared: ["LLM"] },
   ]);
-  assert.equal(relatedNotes(notes, ["LLM", "eval"], { max: 1 }).length, 1);
+  const two = [
+    { name: "2026-11-01 A.md", url: "https://e.com/a", keywords: ["LLM", "RAG"] },
+    { name: "2026-11-02 B.md", url: "https://e.com/b", keywords: ["LLM", "eval"] },
+    { name: "2026-11-03 C.md", url: "https://e.com/c", keywords: ["LLM", "RAG"] },
+    { name: "2026-11-04 D.md", url: "https://e.com/d", keywords: ["LLM", "RAG", "eval"] },
+    { name: "2026-11-05 E.md", url: "https://e.com/e", keywords: ["RAG"] },
+  ];
+  const files = (list) => list.map((note) => note.file.slice(11, 12)).join("");
+  assert.equal(files(relatedNotes(two, ["LLM", "RAG", "eval"])), "DBC"); // 셋이 겹친 D, 드문 eval 이 겹친 B, A 보다 최근인 C
+  assert.equal(relatedNotes(two, ["LLM", "RAG", "eval"], { max: 1 }).length, 1);
+});
+test("관련 글: 태그가 하나만 겹치면 그 태그가 드물 때만 잇는다", () => {
+  const note = (i, keywords) => ({ name: `2026-11-${String(i).padStart(2, "0")} N${i}.md`, url: `https://e.com/${i}`, keywords });
+  const few = [note(1, ["AI-Safety"]), note(2, ["AI-Safety"]), note(3, ["WASM"])];
+  assert.deepEqual(relatedNotes(few, ["AI-Safety"]), []); // 두 글에 붙은 태그 하나로는 잇지 않는다
+  assert.deepEqual(relatedNotes(few, ["WASM", "AI-Safety"]).map((found) => found.title), ["N3"]);
+  // 글이 많이 쌓이면 두 글에 붙은 태그도 드문 태그다
+  const many = [...few, ...Array.from({ length: 57 }, (_, i) => note(i + 4, ["LLM"]))];
+  assert.deepEqual(relatedNotes(many, ["AI-Safety", "LLM"]).map((found) => found.title), ["N2", "N1"]);
 });
 test("관련 글: 같은 주소의 노트, 링크로 쓸 수 없는 이름, 태그가 겹치지 않는 노트는 뺀다", () => {
   const notes = [
     { name: "2026-11-01 A.md", url: "https://e.com/a#top", keywords: ["LLM"] },
     { name: "x [y].md", url: "https://e.com/b", keywords: ["LLM"] },
     { name: "2026-11-03 C.md", url: "https://e.com/c", keywords: ["Rust"] },
-    { name: "메모.md", url: "https://e.com/d", keywords: ["LLM"] },
+    { name: "메모.md", url: "https://e.com/d", keywords: ["LLM", "RAG"] },
   ];
-  assert.deepEqual(relatedNotes(notes, ["LLM"], { url: "https://e.com/a" }), [{ file: "메모.md", title: "메모", date: "", url: "https://e.com/d", shared: ["LLM"] }]);
+  assert.deepEqual(relatedNotes(notes, ["LLM", "RAG"], { url: "https://e.com/a" }), [{ file: "메모.md", title: "메모", date: "", url: "https://e.com/d", shared: ["LLM", "RAG"] }]);
   assert.deepEqual(relatedNotes(notes, []), []);
 });
 
