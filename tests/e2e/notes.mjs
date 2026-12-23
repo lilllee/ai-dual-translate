@@ -23,6 +23,7 @@ function check(name, ok, detail = "") {
 const PAGES = ["article.html", "article-div.html", "article-thread.html"];
 const readRequests = []; // 읽기 패널이 보낸 요청 (요약 · 분석 · 인사이트)
 const noteQuestions = []; // 전에 읽은 글에 묻는 요청
+const corrections = []; // 답에 섞인 다른 나라 말을 고쳐 달라는 요청
 const keywordRequests = []; // 남길 때 키워드를 묻는 요청
 let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
 
@@ -57,6 +58,11 @@ const server = createServer((req, res) => {
       } else if (system.startsWith("You answer questions from")) {
         noteQuestions.push(body.messages);
         send("워커의 수명 이야기는 전에 읽었다 [2]. 없는 번호 [7].");
+      } else if (system.startsWith("You repair a text")) {
+        corrections.push(body.messages[1].content);
+        send("1. 아주");
+      } else if (system.startsWith("You help a reader") && body.messages.at(-1).content.endsWith("섞인 말로 답해 줘")) {
+        send("답은 очень 쉽다.");
       } else if (system.startsWith("You help a reader")) {
         const first = body.messages[1].content;
         readRequests.push({ body, first });
@@ -353,6 +359,10 @@ try {
   const noteT2 = fileT ? await vault.read(FOLDER, fileT) : "";
   check("나중에 다시 볼 글로 표시하면 속성으로 적힌다", !noteT.includes("later:") && noteT2.includes("  - IDE\nlater: true\n---\n"), noteT2.slice(0, 300));
   check("묻고 답한 것이 정리 뒤, 원문 앞에 들어간다", noteT2.includes("\n\n## 묻고 답한 것\n\n### 왜 사라지지?\n\n#### 한 줄 요약\n\n가짜 요약.\n\n") && noteT2.indexOf("## 묻고 답한 것") > noteT2.indexOf("\n## 한 줄 요약") && noteT2.indexOf("## 묻고 답한 것") < noteT2.indexOf("\n## 원문") && noteT2.split("\n## 한 줄\n").length === 2, noteT2.slice(0, 900));
+  await rt.askPage("섞인 말로 답해 줘");
+  await waitFor("고친 답", async () => /쉽다/.test((await rt.text(".thread")) ?? "") && (await rt.q("[...root.querySelectorAll('.answer')].at(-1).dataset.state")) === "done", 10000).catch(() => {});
+  const repaired = (await rt.q("[...root.querySelectorAll('.answer')].at(-1).innerText")) ?? "";
+  check("답에 섞인 다른 나라 말은 그 조각만 고쳐 받아 바꾼다", repaired.includes("답은 아주 쉽다.") && corrections.length === 1 && corrections[0] === "1. 답은 очень 쉽다.\nBroken: очень", `${repaired} / ${JSON.stringify(corrections)}`);
   await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
   await board.close();
 

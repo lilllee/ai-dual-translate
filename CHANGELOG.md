@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.24.0 — 2026-12-23
+
+- **Foreign words that slip into an answer are repaired.** Small models sometimes drop a Chinese or Vietnamese word into a Korean summary. After an answer arrives, pieces with letters that belong neither to the target language nor to the article are rewritten by one short extra request. Quotes and code are left alone.
+
 ## 0.23.0 — 2026-12-23
 
 - **Read again later**: a checkbox above the save button adds a `later: true` property to the note. In Obsidian, search for `[later:true]` to list them. Saving again keeps whatever value the note has.

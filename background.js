@@ -7,6 +7,7 @@ import { currentPdfUrl, openPdfReader, pdfRequestKey } from "./lib/pdf-tab.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { createLimiter } from "./lib/limiter.js";
+import { repairStray } from "./lib/stray.js";
 import { renderMarkdown } from "./lib/render.js";
 import { buildKeywordMessages, buildNotesMessages, buildReadMessages } from "./lib/prompts.js";
 import { findSaved, getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
@@ -255,14 +256,21 @@ chrome.runtime.onConnect.addListener((port) => {
         }
       }
       const messages = request.mode === "notes" ? await messagesFromNotes(request, settings, language, post) : buildReadMessages(request, language.name);
-      const content = await chat(messages, service, {
+      const answer = await chat(messages, service, {
         signal: controller.signal,
         onDelta: (text) => post({ type: "delta", text }),
       });
-      if (!content.trim()) {
+      if (!answer.trim()) {
         post({ type: "error", code: "BAD_RESPONSE", message: t("errEmptyAnswer") });
         return;
       }
+      // 답에 다른 나라 말이 섞였으면 그 줄만 고쳐 받는다. 받은 글(질문에 붙은 것까지)에 있는 말은 그대로 둔다.
+      const content = await repairStray(answer, {
+        source: messages.filter(({ role }) => role === "user").map((said) => said.content).join("\n"),
+        language,
+        ask: (correction) => chat(correction, { ...service, requestTimeoutMs: CONFIG.reader.keywordTimeoutMs }, { signal: controller.signal }),
+      });
+      if (content !== answer) post({ type: "replace", text: content });
       if (key) await cache.setMany([[key, content]]);
       post({ type: "done" });
     } catch (err) {

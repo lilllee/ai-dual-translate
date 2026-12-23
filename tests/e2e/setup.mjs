@@ -246,10 +246,15 @@ try {
   for (const name of ["first", "second"]) {
     pages.push(await openPage(`${origin}/long-${name}`));
     await clickAction(`${origin}/long-${name}`);
+    // 가려진 탭에서는 문단이 화면에 들어왔다는 알림이 오지 않는다: 요청이 시작된 뒤에 다음 탭을 연다.
+    await waitFor("요청 시작", () => slow.texts.some((text) => text.includes(`the ${name} page`)), 10000).catch(() => {});
   }
   const shown = (tab) => tab.eval("[...document.querySelectorAll('p')].filter((p) => p.getBoundingClientRect().top < innerHeight).every((p) => p.dataset.dualtrState === 'done')");
-  await waitFor("두 탭의 번역", async () => (await shown(pages[0])) && (await shown(pages[1])), 30000).catch(() => {});
-  check("두 탭의 보이는 문단이 모두 번역된다", (await shown(pages[0])) && (await shown(pages[1])));
+  for (const [tab, which] of [[pages[1], "보고 있는 탭"], [pages[0], "먼저 켠 탭"]]) {
+    await tab.front();
+    await waitFor("번역", () => shown(tab), 20000).catch(() => {});
+    check(`${which}의 보이는 문단이 모두 번역된다`, await shown(tab));
+  }
   check("두 탭을 합쳐도 서버에 한꺼번에 가는 요청은 정한 수(2)까지다", slow.most === 2, `가장 많을 때 ${slow.most}개, 모두 ${slow.texts.length}개`);
   for (const tab of pages) await tab.close();
   await store(before);

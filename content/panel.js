@@ -414,6 +414,8 @@
       } else if (message.type === "delta") {
         entry.content += message.text;
         if (target === mode) queueDraw();
+      } else if (message.type === "replace") {
+        entry.content = message.text; // 섞여 든 다른 나라 말을 고친 답
       } else if (message.type === "done") {
         entry.cached = !!message.cached; // 앞서 만든 답을 다시 보여 준 것
         finish("done");
