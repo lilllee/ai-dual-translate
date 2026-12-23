@@ -129,8 +129,14 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
       const { type, targetId } = msg.params.targetInfo;
       if (type !== "page") return;
       while (creating > 0) await sleep(50); // 우리가 방금 연 탭인지 알 수 있을 때까지
-      if (ours.has(targetId) || keepPage(msg.params.targetInfo.url)) return;
-      strays.push(msg.params.targetInfo.url);
+      if (ours.has(targetId)) return;
+      let { url } = msg.params.targetInfo;
+      if (!url || url === "about:blank") {
+        await sleep(300); // 확장이 연 탭은 잠깐 빈 페이지였다가 넘어간다
+        url = (await cdp.send("Target.getTargetInfo", { targetId }).catch(() => null))?.targetInfo.url ?? url;
+      }
+      if (keepPage(url)) return;
+      strays.push(url);
       cdp
         .send("Target.closeTarget", { targetId })
         .then(() => currentSession && cdp.send("Page.bringToFront", {}, currentSession))
@@ -197,6 +203,15 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
       return page;
     };
 
+    // 확장이 연 탭에 붙는다 (launch 의 keepPage 가 남겨 둔 것).
+    const pageAt = async (urlPrefix) => {
+      const target = await waitFor(`확장이 연 탭 ${urlPrefix}`, async () =>
+        (await cdp.send("Target.getTargets")).targetInfos.find((info) => info.type === "page" && info.url.startsWith(urlPrefix)),
+      );
+      ours.add(target.targetId);
+      return attachPage(target.targetId, target.url);
+    };
+
     // 단축키(Alt+A)와 같은 경로: 켜기/끄기 명령 이벤트를 발생시킨다. 탭 id를 돌려준다.
     // (아이콘을 누르면 팝업이 뜬다. 팝업은 popupUrl 로 일반 탭처럼 열어 검사한다.)
     const clickAction = (urlPrefix) =>
@@ -218,12 +233,13 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
           return tab.id;
         })()`,
       );
-    const contextMenu = (menuItemId, urlPrefix) =>
+    // info: 링크 주소(linkUrl), 선택한 글(selectionText) 등 브라우저가 함께 주는 것
+    const contextMenu = (menuItemId, urlPrefix, info = {}) =>
       cdp.evaluate(
         worker,
         `(async () => {
           const [tab] = await chrome.tabs.query({ url: ${JSON.stringify(urlPrefix)} + "*" });
-          chrome.contextMenus.onClicked.dispatch({ menuItemId: ${JSON.stringify(menuItemId)} }, tab);
+          chrome.contextMenus.onClicked.dispatch(${JSON.stringify({ menuItemId, ...info })}, tab);
           return tab.id;
         })()`,
       );
@@ -233,7 +249,7 @@ export async function launch({ initialUrl = "about:blank", extensionDir = EXTENS
     const popupUrl = (tabId) => `chrome-extension://${extensionId}/popup/popup.html?tabId=${tabId}`;
     const extensionUrl = (path) => `chrome-extension://${extensionId}/${path}`;
 
-    return { cdp, product, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, extensionUrl, strays, badge, close };
+    return { cdp, product, worker, openPage, pageAt, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, extensionUrl, strays, badge, close };
   } catch (err) {
     await close();
     throw err;

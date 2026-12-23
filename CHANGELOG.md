@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.12.0 — 2026-12-23
+
+- **Read a link**: right-click a link → summary, analysis or insights of the linked page. It opens in a new tab next to the current one, so pages that need a login or fill in their text with scripts work too. Before, the menu on a link worked on the page you were already on.
+
 ## 0.11.0 — 2026-12-23
 
 - **See what was read**: the line with the article length at the top of the panel opens the exact text that was sent to the model.

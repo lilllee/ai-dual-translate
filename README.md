@@ -49,6 +49,7 @@ Instead of copying the URL into a chatbot:
 - `Alt+S` → summary
 - icon → **Summarize this page** / **Analyze this page** / **Insights from this page**
 - right-click the page → the same three
+- right-click a link → the same three for the linked page, opened in a new tab next to this one
 
 A panel opens on the right. The text it read can be opened at the top of the panel. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). When a post is only a line or two and the replies are the content, the replies are read instead. The answer appears as it is written.
 You can ask follow-up questions in the panel. `Esc` closes it.

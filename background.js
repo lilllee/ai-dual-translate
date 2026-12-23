@@ -27,6 +27,9 @@ const CONTENT_FILES = [
 ];
 const CONTENT_CSS = "content/inject.css";
 const READ_MENUS = { "dualtr-summary": "summary", "dualtr-analysis": "analysis", "dualtr-insight": "insight" };
+const LINK_MENUS = { "dualtr-link-summary": "summary", "dualtr-link-analysis": "analysis", "dualtr-link-insight": "insight" };
+const WEB_PAGES = ["http://*/*", "https://*/*"];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 번역문·요약을 브라우저가 켜져 있는 동안 기억한다 (메모리에만: 브라우저를 닫으면 사라진다).
 const cache = createCache(chrome.storage.session);
@@ -44,22 +47,53 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
-  // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석 / 인사이트
+  // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석 / 인사이트. 링크 위에서는 그 링크의 글을 읽는다.
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: "dualtr-summary", title: t("actSummary"), contexts: ["page", "selection", "link"] });
-    chrome.contextMenus.create({ id: "dualtr-analysis", title: t("actAnalysis"), contexts: ["page", "selection", "link"] });
-    chrome.contextMenus.create({ id: "dualtr-insight", title: t("actInsight"), contexts: ["page", "selection", "link"] });
+    const add = (id, title, contexts, more = {}) => chrome.contextMenus.create({ id, title, contexts, ...more });
+    add("dualtr-summary", t("actSummary"), ["page", "selection"]);
+    add("dualtr-analysis", t("actAnalysis"), ["page", "selection"]);
+    add("dualtr-insight", t("actInsight"), ["page", "selection"]);
+    add("dualtr-link-summary", t("actLinkSummary"), ["link"], { targetUrlPatterns: WEB_PAGES });
+    add("dualtr-link-analysis", t("actLinkAnalysis"), ["link"], { targetUrlPatterns: WEB_PAGES });
+    add("dualtr-link-insight", t("actLinkInsight"), ["link"], { targetUrlPatterns: WEB_PAGES });
   });
   // 처음 설치했을 때: 모델 서버를 정해야 쓸 수 있으므로 설정 화면을 안내와 함께 연다.
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("options/options.html?welcome=1") });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (tab?.id && READ_MENUS[info.menuItemId]) readTab(tab, READ_MENUS[info.menuItemId]);
+  if (!tab?.id) return;
+  if (READ_MENUS[info.menuItemId]) readTab(tab, READ_MENUS[info.menuItemId]);
+  else if (LINK_MENUS[info.menuItemId]) readLink(info.linkUrl, LINK_MENUS[info.menuItemId], tab);
 });
 
 async function readTab(tab, mode) {
   const url = await currentPdfUrl(tab);
   return url ? openPdfReader(tab.id, mode, url) : openReader(tab.id, mode);
+}
+
+// 링크의 글: 바로 옆 새 탭에 열고, 읽을 수 있게 되면 그 탭에 패널을 띄운다.
+// 주소를 직접 받아 읽지 않는 까닭: 로그인한 채로 보는 글과 스크립트가 채우는 글은 탭에 띄워야 읽힌다.
+async function readLink(url, mode, from) {
+  if (!/^https?:\/\//i.test(url ?? "")) return;
+  const { id } = await chrome.tabs.create({ url, active: true, index: from.index + 1, windowId: from.windowId, openerTabId: from.id });
+  const tab = await pageReady(id);
+  if (tab) await readTab(tab, mode);
+}
+
+// 새로 연 탭의 글을 읽을 수 있을 때까지 기다린다. 다 뜨기를 기다리지는 않는다: 그림과 광고까지 오래 걸리는 페이지가 있다.
+// 주소가 두 번 이어서 같아야 한다: 중간에 다른 주소로 넘겨 주는 링크(단축 주소)가 있다. 그 사이에 닫혔으면 null.
+async function pageReady(tabId, { timeoutMs = 20000 } = {}) {
+  const until = Date.now() + timeoutMs;
+  let last = null;
+  for (;;) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return null;
+    const arrived = !tab.pendingUrl && !!tab.url && tab.url !== "about:blank";
+    const ready = arrived && (tab.status === "complete" || !!(await tabState(tabId)));
+    if ((ready && last === tab.url) || Date.now() > until) return tab;
+    last = ready ? tab.url : null;
+    await sleep(300);
+  }
 }
 
 chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(pdfRequestKey(id)));

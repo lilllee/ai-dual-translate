@@ -121,8 +121,8 @@ let browser;
 let exitCode = 1;
 let current = null; // 중단됐을 때 상태를 볼 페이지
 try {
-  browser = await launch({ initialUrl: origin + "/article.html?early" });
-  const { cdp, worker, openPage, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, badge } = browser;
+  browser = await launch({ initialUrl: origin + "/article.html?early", keepPage: (at) => at.startsWith(origin) && at.includes("opened=") });
+  const { cdp, worker, openPage, pageAt, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, badge } = browser;
   console.log(`브라우저: ${browser.product}`);
 
   const servers = [
@@ -354,6 +354,23 @@ try {
   await command("analyze-page", url);
   await sleep(500);
   check("열려 있을 때 분석 명령을 주면 분석 탭으로 바뀐다 (패널은 하나)", (await r.selected()) === "analysis" && (await p.eval("document.querySelectorAll('.dualtr-panel-host').length")) === 1);
+
+  // 링크 위에서 오른쪽 클릭 → 그 링크의 글
+  const linkMenus = await cdp.evaluate(worker, "Promise.all(['dualtr-link-summary', 'dualtr-link-analysis', 'dualtr-link-insight'].map((id) => chrome.contextMenus.update(id, {}).then(() => true, () => false)))");
+  check("링크용 메뉴 세 항목이 등록돼 있다", linkMenus.every(Boolean), JSON.stringify(linkMenus));
+  const linkUrl = origin + "/article-div.html?opened=link";
+  const beforeLink = readRequests.length;
+  await contextMenu("dualtr-link-analysis", url, { linkUrl });
+  const linked = await pageAt(linkUrl);
+  const lk = reader(linked);
+  await waitFor("링크의 글에 뜬 패널", () => lk.isOpen(), 15000).catch(() => {});
+  await waitFor("링크의 글 요청", () => readRequests.length > beforeLink, 10000).catch(() => {});
+  check("링크의 글을 새 탭에 열고 그 글을 분석한다", (await lk.selected()) === "analysis" && readRequests[beforeLink]?.first.includes("DIVMARK1"), `${await lk.selected()} ${readRequests[beforeLink]?.first.slice(0, 200)}`);
+  check("보던 탭은 그대로 있다", (await p.eval("location.href")) === url);
+  await linked.close();
+  await contextMenu("dualtr-link-summary", url, { linkUrl: "javascript:window.__opened=1" });
+  await sleep(500);
+  check("http(s) 가 아닌 링크는 열지 않는다", (await p.eval("typeof window.__opened")) === "undefined");
   await p.close();
 
   // ===== [9] 번역과 함께 =====

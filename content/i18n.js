@@ -25,6 +25,9 @@
       actSummary: "Summarize this page",
       actAnalysis: "Analyze this page",
       actInsight: "Insights from this page",
+      actLinkSummary: "Summarize the linked page",
+      actLinkAnalysis: "Analyze the linked page",
+      actLinkInsight: "Insights from the linked page",
 
       // 오류: 무엇이 잘못됐고 무엇을 하면 되는지
       errEmpty: "The model server returned an empty reply.",
@@ -182,6 +185,9 @@
       actSummary: "이 글 요약",
       actAnalysis: "이 글 분석",
       actInsight: "이 글의 인사이트",
+      actLinkSummary: "이 링크의 글 요약",
+      actLinkAnalysis: "이 링크의 글 분석",
+      actLinkInsight: "이 링크의 글 인사이트",
 
       errEmpty: "모델 서버가 빈 응답을 돌려주었습니다.",
       errEmptyAnswer: "모델이 빈 답을 돌려주었습니다.",
