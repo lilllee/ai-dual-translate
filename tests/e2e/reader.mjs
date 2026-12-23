@@ -892,7 +892,8 @@ try {
       console.log(`    (${((Date.now() - started) / 1000).toFixed(1)}초, ${answer.length}자, 제목 ${shape.h}개, 항목 ${shape.li}개)`);
       check(`${name}: 한국어로 답한다`, /[가-힣]{2,}/.test(answer) && !shape.error, shape.error ?? answer.slice(0, 200));
       check(`${name}: 제목과 목록으로 정리해 준다`, shape.h >= 2 && shape.li >= 3, JSON.stringify(shape));
-      check(`${name}: Markdown 기호가 날것으로 남지 않는다`, !/(^|\n)#{1,6} |\*\*/.test(answer), answer.split("\n").filter((line) => /^#{1,6} |\*\*/.test(line)).join(" / "));
+      const raw = answer.split("\n").filter((line) => /^#{1,6} /.test(line) || line.includes("**"));
+      check(`${name}: Markdown 기호가 날것으로 남지 않는다`, raw.length === 0, raw.join(" / "));
     }
     await real.close();
   } else {
