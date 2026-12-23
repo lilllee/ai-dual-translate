@@ -212,11 +212,27 @@ header {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.origin {
+.originrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 2px 0 0;
   font-size: 12px;
+  color: var(--muted);
+}
+.originrow[hidden],
+.originread[hidden] {
+  display: none;
+}
+.origin {
   color: var(--accent);
 }
-.origin[hidden] {
+.originread {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.originstate:empty {
   display: none;
 }
 /* 읽은 본문의 길이. 누르면 그 본문이 펼쳐진다 */

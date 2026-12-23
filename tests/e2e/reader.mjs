@@ -121,7 +121,7 @@ let browser;
 let exitCode = 1;
 let current = null; // 중단됐을 때 상태를 볼 페이지
 try {
-  browser = await launch({ initialUrl: origin + "/article.html?early", keepPage: (at) => at.startsWith(origin) && at.includes("opened=") });
+  browser = await launch({ initialUrl: origin + "/article.html?early", keepPage: (at) => at.includes("opened=") });
   const { cdp, worker, openPage, pageAt, initialPage, clickAction, command, contextMenu, tabIdOf, popupUrl, badge } = browser;
   console.log(`브라우저: ${browser.product}`);
 
@@ -472,6 +472,40 @@ try {
     const thread = await extractAt(path);
     check("본문이 한 줄뿐인 질문 글은 토론을 읽는다", thread.includes("REPLYMARK1 ") && thread.includes("REPLYMARK30"), thread.slice(0, 500));
   }
+
+  // 원래 글까지 읽기. 다른 사이트처럼 보이게 같은 서버를 localhost 라는 이름으로 부른다.
+  const elsewhere = origin.replace("127.0.0.1", "localhost") + "/article-div.html?opened=original";
+  const bUrl = `${origin}/article-thread.html?source=${encodeURIComponent(elsewhere)}`;
+  const board = await openPage(bUrl);
+  await step("     소개 글에서 원래 글까지 읽기", board);
+  const br = reader(board);
+  await command("summarize-page", bUrl);
+  await waitFor("패널", () => br.isOpen(), 10000);
+  await br.done();
+  const beforeOriginal = readRequests.length;
+  const tabsOpen = () => cdp.evaluate(worker, "chrome.tabs.query({}).then((tabs) => tabs.length)");
+  const tabsBefore = await tabsOpen();
+  await br.click(".originread");
+  await waitFor("원래 글로 다시 요약", () => readRequests.length > beforeOriginal, 20000).catch(() => {});
+  await br.done();
+  const both = readRequests[beforeOriginal]?.first ?? "";
+  check("소개 글 뒤에 원래 글을 이어 보내고 두 부분임을 알린다", both.includes("POSTMARK1") && both.indexOf("DIVMARK1") > both.indexOf("POSTMARK5") && both.includes("two parts") && !both.includes("REPLYMARK"), both.slice(0, 300));
+  await waitFor("뒤쪽 탭 닫힘", async () => (await tabsOpen()) === tabsBefore, 5000).catch(() => {});
+  check("원래 글을 읽으려고 연 탭은 닫고, 보던 탭은 그대로다", (await tabsOpen()) === tabsBefore && (await board.eval("location.href")) === bUrl && (await br.q("root.querySelector('.originstate').textContent")) === "함께 읽었습니다.", `${await tabsOpen()} / ${tabsBefore} ${await br.q("root.querySelector('.originrow').innerText")}`);
+  check("답은 새로 받은 것 하나다", (await br.states()).length === 1 && readRequests.length === beforeOriginal + 1);
+  await board.close();
+
+  const deadSource = `${origin}/article-thread.html?source=${encodeURIComponent(elsewhere.replace("article-div", "empty"))}`;
+  const lost = await openPage(deadSource);
+  await step("     원래 글에 본문이 없을 때", lost);
+  const lostReader = reader(lost);
+  await command("summarize-page", deadSource);
+  await waitFor("패널", () => lostReader.isOpen(), 10000);
+  await lostReader.done();
+  await lostReader.click(".originread");
+  await waitFor("실패 안내", async () => /읽지 못했습니다/.test(await lostReader.q("root.querySelector('.originstate').textContent")), 20000).catch(() => {});
+  check("읽지 못하면 그렇게 알리고, 있던 답은 그대로 둔다", /읽지 못했습니다/.test(await lostReader.q("root.querySelector('.originstate').textContent")) && JSON.stringify(await lostReader.states()) === '["done"]');
+  await lost.close();
 
   const fUrl = origin + "/article-frame.html";
   const f = await openPage(fUrl);

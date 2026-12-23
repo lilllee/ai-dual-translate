@@ -84,6 +84,12 @@ test("전에 읽은 글에 묻기: 노트에 번호를 붙여 보내고, 그 번
   for (const [name, { memo }] of Object.entries(MEMO_TITLES)) assert.equal(globalThis.__dualtrNotes.noteLabels(name).memo, memo);
 });
 
+test("원래 글을 이어 붙였으면 두 부분임을 알린다", () => {
+  const ask = (article) => buildReadMessages({ mode: "summary", article, thread: [] }, "Korean")[1].content;
+  assert.match(ask({ ...ARTICLE, original: true }), /<\/article>\n\nNote: the text above has two parts/);
+  assert.doesNotMatch(ask(ARTICLE), /two parts/);
+});
+
 test("글이 잘렸으면 모델에게도 알린다", () => {
   const cut = buildReadMessages({ mode: "summary", article: { ...ARTICLE, truncated: true }, thread: [] }, "Korean");
   const whole = buildReadMessages({ mode: "summary", article: ARTICLE, thread: [] }, "Korean");

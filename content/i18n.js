@@ -108,6 +108,10 @@
       metaTruncated: "The article is long: read the first {chars} characters of {total}.",
       bodyShow: "Text that was read",
       originLink: "Original: {host}",
+      originRead: "Read the original too",
+      originReading: "Reading the original…",
+      originDone: "Read together with this page.",
+      originFailed: "Could not read the original. Open it from the link.",
 
       // 인사이트 아래: Obsidian 에 남기기, 공유용 복사
       noteSave: "Save to Obsidian",
@@ -284,6 +288,10 @@
       metaTruncated: "본문이 길어 앞부분 {chars}자만 읽었습니다 (전체 {total}자)",
       bodyShow: "읽은 본문",
       originLink: "원래 글: {host}",
+      originRead: "원래 글까지 읽기",
+      originReading: "원래 글을 읽는 중…",
+      originDone: "함께 읽었습니다.",
+      originFailed: "원래 글을 읽지 못했습니다. 링크를 눌러 직접 열어 보세요.",
 
       noteSave: "Obsidian에 남기기",
       noteSaving: "남기는 중…",

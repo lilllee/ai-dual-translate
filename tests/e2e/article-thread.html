@@ -6,7 +6,7 @@
   </head>
   <body>
     <!-- 댓글이 본문보다 긴 토론 사이트. 주소에 ?named 가 있으면 댓글 상자에 이름이 있고, 없으면 "댓글과 토론" 제목뿐이다.
-         ?ask 가 있으면 본문이 한 줄뿐인 질문 글이다. -->
+         ?ask 가 있으면 본문이 한 줄뿐인 질문 글이다. ?source=주소 로 원래 글의 주소를 바꾼다. -->
     <main>
       <div class="topic">
         <div class="topictitle"><a href="https://editor.example.com/blog/focus?utm_source=board"><h1 style="display: inline">기존 편집기는 사라지고 있다</h1></a> <span>(editor.example.com)</span></div>
@@ -17,6 +17,8 @@
     </main>
     <script>
       const ask = location.search.includes("ask");
+      const source = new URLSearchParams(location.search).get("source");
+      if (source) document.querySelector(".topictitle a").href = source;
       const named = location.search.includes("named");
       const repeat = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1)).join("");
       document.querySelector("#body").innerHTML = ask

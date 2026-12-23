@@ -99,6 +99,28 @@ async function pageReady(tabId, { timeoutMs = 20000 } = {}) {
   }
 }
 
+// 소개 글의 원래 글을 읽는다: 뒤쪽 탭에 잠깐 열어 본문을 뽑고 닫는다 (로그인한 채로 보는 글도 읽힌다). 못 읽으면 null.
+async function readOriginal(url, from) {
+  if (!/^https?:\/\//i.test(url ?? "") || !from) return null;
+  const { id } = await chrome.tabs.create({ url, active: false, index: from.index + 1, windowId: from.windowId, openerTabId: from.id });
+  try {
+    const tab = await pageReady(id);
+    if (!tab || (await currentPdfUrl(tab))) return null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) await sleep(800); // 글이 조금 늦게 뜨는 페이지
+      const found = await extractArticle(id);
+      if (found?.text && found.chars >= CONFIG.reader.minChars) return found;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    // 그 사이에 사용자가 그 탭으로 옮겨 갔으면 읽고 있는 것이므로 닫지 않는다.
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    if (tab && !tab.active) await chrome.tabs.remove(id).catch(() => {});
+  }
+}
+
 chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(pdfRequestKey(id)));
 
 // 맨 위 프레임에 지금 상태를 묻는다. content script 가 없으면 null.
@@ -274,6 +296,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "dualtr:extractArticle": // 읽기 패널이 본문을 달라고 한다
       if (!tabId) break;
       extractArticle(tabId).then(sendResponse);
+      return true;
+
+    case "dualtr:readOriginal": // 소개 글의 패널에서 '원래 글까지 읽기'
+      readOriginal(message.url, sender.tab).then(sendResponse, () => sendResponse(null));
       return true;
 
     case "dualtr:translate":

@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.17.0 — 2026-12-23
+
+- **Read the original too**: on a link post, one button reads the original article as well and makes the summary again from both. The original opens in a background tab for a moment and is closed. Quotes are checked against both texts, and the saved note keeps both.
+
 ## 0.16.0 — 2026-12-23
 
 - **Ask your saved notes**: the Ask tab can answer from the notes in your Obsidian subfolder instead of the current page, and links the articles it used. Also in the popup. It sends your own lines, the insights and the sections you added, not the article text, and only when you ask.

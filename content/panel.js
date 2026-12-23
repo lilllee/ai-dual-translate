@@ -29,6 +29,7 @@
   let note = { state: "idle" };
   let memo = ""; // 이 글에 붙이는 내 메모 (남길 때 노트 맨 앞에 들어간다)
   const MEMO_MAX = 1000;
+  let originState = "idle"; // 원래 글 읽기: "idle" | "reading" | "failed"
   let askScope = "ask"; // 묻기 탭에서 마지막으로 고른 쪽 ("ask" 이 글 | "notes" 전에 읽은 글)
   let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
@@ -100,6 +101,7 @@
     note = { state: "idle" };
     memo = "";
     quote = "";
+    originState = "idle";
   }
 
   // ---------- 화면 만들기 ----------
@@ -135,6 +137,8 @@
       model: el("span", { class: "model" }),
       title: el("p", { class: "title" }),
       meta: el("span", { class: "meta" }),
+      originRead: el("button", { type: "button", class: "originread", text: t("originRead") }),
+      originState: el("span", { class: "originstate", role: "status" }),
       origin: el("a", { class: "origin", target: "_blank", rel: "noopener noreferrer" }), // 소개 글이면 원래 글로 가는 링크
       body: el("details", { class: "body" }), // 읽은 본문: 무엇을 보고 답했는지 펼쳐 볼 수 있다
       bodyText: el("div", { class: "bodytext", tabindex: "0", role: "region", "aria-label": t("bodyShow") }),
@@ -190,9 +194,11 @@
     ui.copy.addEventListener("click", copyAnswer);
     ui.again.addEventListener("click", () => (ports[mode] ? stop(mode, { giveBack: true }) : restart()));
 
+    ui.originRow = el("p", { class: "originrow" }, ui.origin, ui.originRead, ui.originState);
+    ui.originRead.addEventListener("click", readOriginal);
     ui.body.append(el("summary", {}, ui.meta, el("span", { class: "peek", text: t("bodyShow") })), ui.bodyText);
     ui.body.addEventListener("toggle", fillBody);
-    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.origin, ui.body), ui.thread);
+    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.originRow, ui.body), ui.thread);
     for (const type of ["wheel", "touchmove", "pointerdown"]) {
       ui.scroll.addEventListener(type, () => (pinned = false), { passive: true }); // 사용자가 직접 스크롤한다
     }
@@ -302,6 +308,37 @@
     }
   }
 
+  // 소개 글이면 원래 글까지 읽어 뒤에 잇고, 답을 다시 받는다. 다른 사이트를 여는 일이라 눌렀을 때만 한다.
+  async function readOriginal() {
+    const intro = article;
+    if (!intro?.source || intro.original || originState === "reading") return;
+    originState = "reading";
+    drawOrigin();
+    const found = await ask({ type: "dualtr:readOriginal", url: intro.source });
+    if (article !== intro) return; // 그 사이에 다른 글로 넘어갔다
+    originState = found?.text ? "idle" : "failed";
+    if (originState === "failed") {
+      if (ui) drawOrigin();
+      return;
+    }
+    const front = `${intro.text}\n\n---\n\n${t("originLink", { host: new URL(intro.source).hostname })}\n\n`;
+    const text = front + found.text.slice(0, Math.max(0, config.reader.maxChars - front.length));
+    const totalChars = front.length + found.totalChars;
+    for (const key of KEYS) {
+      if (key === "notes") continue;
+      stop(key);
+      threads[key] = []; // 소개 글만 보고 쓴 답이다
+    }
+    note = { state: "idle" };
+    article = {
+      ...intro, text, totalChars, chars: text.length, truncated: text.length < totalChars, original: true,
+      author: intro.author || found.author, published: intro.published || found.published,
+    };
+    if (!ui) return;
+    draw();
+    if (!asks(mode)) generate(mode);
+  }
+
   // ---------- 답 받기 ----------
 
   // fresh: 기억해 둔 답을 쓰지 않고 새로 받는다 ('다시 만들기').
@@ -363,7 +400,7 @@
     port.postMessage({
       type: "start",
       mode: target,
-      article: target === "notes" ? null : { title: article.title, text: article.text, truncated: article.truncated },
+      article: target === "notes" ? null : { title: article.title, text: article.text, truncated: article.truncated, original: !!article.original },
       thread: prior,
       fresh,
     });
@@ -656,9 +693,11 @@
   // 원래 글의 주소는 웹 페이지에서 온 것이다: http(s) 가 아니면 보이지 않는다.
   function drawOrigin() {
     const url = mode !== "notes" && /^https?:\/\//i.test(article?.source ?? "") ? article.source : "";
-    ui.origin.hidden = !url;
+    ui.originRow.hidden = !url;
     if (!url) return;
     ui.origin.href = url;
+    ui.originRead.hidden = !!article.original || originState === "reading";
+    ui.originState.textContent = article.original ? t("originDone") : originState === "reading" ? t("originReading") : originState === "failed" ? t("originFailed") : "";
     ui.origin.textContent = t("originLink", { host: new URL(url).hostname.replace(/^www\./, "") });
   }
 
