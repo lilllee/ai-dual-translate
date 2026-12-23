@@ -442,6 +442,15 @@ test("묻고 답한 것: 다시 남기면 쌓이고, 남기지 않기로 해도 
   assert.ok(onlyAsked.includes("## 한 줄\n새 요점.\n\n## 묻고 답한 것\n\n### 하나?\n\n답 하나\n\n### 둘?\n\n답 둘\n\n## 원문"), onlyAsked);
   assert.ok(again("", { insight: "", asked: [two] }).includes("---\n## 묻고 답한 것\n\n### 둘?"));
 });
+test("나중에 다시 볼 글: later 속성으로 적고, 표시하지 않고 다시 남기면 있던 값을 둔다", () => {
+  const marked = again("", { later: true });
+  assert.ok(marked.includes("tags:\n  - LLM\nlater: true\n---\n"), marked);
+  assert.ok(!again("", {}).includes("later:"));
+  assert.equal(again(marked, {}), marked);
+  const done = marked.replace("later: true", "status: 읽음\nlater: false"); // Obsidian 에서 다 봤다고 껐다
+  assert.equal(again(done, {}), done);
+  assert.ok(again(done, { later: true }).includes("status: 읽음\nlater: true\n---"));
+});
 test("다시 남기기: 우리가 채우는 속성을 사용자가 고쳤으면 그대로 두고, 비워 뒀거나 없으면 채운다", () => {
   const source = "https://blog.example.com/focus";
   const first = again("", { source });

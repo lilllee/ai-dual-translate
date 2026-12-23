@@ -345,11 +345,13 @@ try {
   await rt.click("[data-mode=insight]");
   check("정리 탭에서는 꺼져 있다", (await rt.q("root.querySelector('.keepasked')?.checked ?? null")) === false);
   await rt.click("[data-mode=ask]");
+  await rt.click(".later");
   await rt.click(".save");
   await waitFor("덮어쓸지 묻기", () => rt.q("!!root.querySelector('.saveaction')"), 10000).catch(() => {});
   await rt.click(".saveaction");
   await waitState(rt, "남겼습니다");
   const noteT2 = fileT ? await vault.read(FOLDER, fileT) : "";
+  check("나중에 다시 볼 글로 표시하면 속성으로 적힌다", !noteT.includes("later:") && noteT2.includes("  - IDE\nlater: true\n---\n"), noteT2.slice(0, 300));
   check("묻고 답한 것이 정리 뒤, 원문 앞에 들어간다", noteT2.includes("\n\n## 묻고 답한 것\n\n### 왜 사라지지?\n\n#### 한 줄 요약\n\n가짜 요약.\n\n") && noteT2.indexOf("## 묻고 답한 것") > noteT2.indexOf("\n## 한 줄 요약") && noteT2.indexOf("## 묻고 답한 것") < noteT2.indexOf("\n## 원문") && noteT2.split("\n## 한 줄\n").length === 2, noteT2.slice(0, 900));
   await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
   await board.close();

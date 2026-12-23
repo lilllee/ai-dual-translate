@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.23.0 — 2026-12-23
+
+- **Read again later**: a checkbox above the save button adds a `later: true` property to the note. In Obsidian, search for `[later:true]` to list them. Saving again keeps whatever value the note has.
+
 ## 0.22.0 — 2026-12-23
 
 - **Requests at once now covers all tabs.** Each page used to count only its own, so three translated tabs could send three times the number you set. When there is room, the tab you are looking at goes first.

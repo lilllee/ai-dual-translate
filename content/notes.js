@@ -287,9 +287,10 @@
   //   previous: 덮어쓸 노트의 글 (새 노트면 ""). 사용자가 적은 것을 여기서 옮겨 온다. 그 글은 다듬지 않는다:
   //             이미 그 폴더에 있던 사용자의 글이고, 다듬으면 직접 건 [[링크]]가 글자가 된다.
   //   title: 글의 제목 전체 (파일 이름의 제목은 80자에서 잘리고 못 쓰는 글자가 빠진다), author·published: 글쓴이와 발행일 (모르면 "")
+  //   later: 나중에 다시 볼 글로 표시했으면 true (later: true 속성). 태그로 하지 않는다: 태그가 겹치는 글을 고르는 일이 흐려진다
   //   quoteLinks: 인용에 원문의 그 자리로 가는 링크를 붙일지 (PDF 는 안 된다), introChars: quoteLink 를 볼 것
   //   source: 소개 글이 가리키는 원래 글의 주소 (없으면 "")
-  function buildNote({ url, title = "", author = "", published = "", source = "", saved, keywords = [], insight = "", asked = [], text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "", quoteLinks = false, introChars = 0 }) {
+  function buildNote({ url, title = "", author = "", published = "", source = "", saved, keywords = [], insight = "", asked = [], text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "", later = false, quoteLinks = false, introChars = 0 }) {
     const labels = noteLabels(languageName);
     const count = (n) => Number(n ?? 0).toLocaleString("en-US");
     const notice = truncated ? labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)) : "";
@@ -326,6 +327,12 @@
       `saved: ${kept.saved || saved}`,
     ];
     if (tags.length > 0) lines.push("tags:", ...tags.map((tag) => `  - ${yamlTag(tag)}`));
+    // 표시하지 않고 다시 남기면 있던 값을 둔다: Obsidian 에서 다 봤다고 끈 것도, 켜 둔 것도 그대로다.
+    if (later) {
+      const at = kept.properties.findIndex((line) => /^later:/i.test(line));
+      if (at < 0) kept.properties.unshift("later: true");
+      else kept.properties[at] = "later: true";
+    }
     lines.push(...kept.properties, "---");
     if (kept.top) lines.push(kept.top, "");
     if (kept.memo) lines.push(`## ${labels.memo}`, "", kept.memo, "");

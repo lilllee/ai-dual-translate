@@ -32,6 +32,7 @@
   let originState = "idle"; // 원래 글 읽기: "idle" | "reading" | "failed"
   let askScope = "ask"; // 묻기 탭에서 마지막으로 고른 쪽 ("ask" 이 글 | "notes" 전에 읽은 글)
   let savedBefore = null; // 이 글을 전에 남긴 적이 있으면 { same, date }
+  let later = false; // 나중에 다시 볼 글로 표시해 남길지
   let keepAsked = null; // 묻고 답한 것도 노트에 남길지. null 이면 아직 고르지 않았다: 묻기 탭에서는 남기고, 정리 탭에서는 남기지 않는다
   let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
@@ -103,6 +104,7 @@
     note = { state: "idle" };
     memo = "";
     savedBefore = null;
+    later = false;
     keepAsked = null;
     quote = "";
     originState = "idle";
@@ -572,6 +574,7 @@
       { class: "savebar" },
       box,
       askedChoice(),
+      laterChoice(),
       el("div", { class: "saveactions" }, save, mode === "ask" ? "" : share),
       el("p", { class: "savestate", role: "status", text: noteStatus() }),
     );
@@ -595,7 +598,14 @@
       keepAsked = check.checked;
       ui.thread.querySelector(".savebar .save").disabled = note.state === "saving" || !canSave();
     });
-    return el("label", { class: "askedchoice" }, check, t("noteAsked", { count }));
+    return el("label", { class: "choice askedchoice" }, check, t("noteAsked", { count }));
+  }
+
+  function laterChoice() {
+    const check = el("input", { type: "checkbox", class: "later" });
+    check.checked = later;
+    check.addEventListener("change", () => (later = check.checked));
+    return el("label", { class: "choice" }, check, t("noteLater"));
   }
 
   // 방금 남긴 글과 태그가 겹치는, 전에 읽은 글. 누르면 그 글의 원문이 새 탭에 열린다 (잊고 있던 글을 다시 보게).
@@ -688,7 +698,7 @@
     // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
     const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
     const { title, text, truncated, chars, totalChars, pageUrl, source, author, published, introChars } = article;
-    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published, introChars, quoteLinks: !pdfView }, insight, asked, memo, overwrite });
+    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published, introChars, quoteLinks: !pdfView }, insight, asked, memo, later, overwrite });
     clearInterval(heartbeat);
     if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
     if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed, related: result.related ?? [] };
