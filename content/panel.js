@@ -218,7 +218,7 @@
     ui.again.addEventListener("click", () => (ports[mode] ? stop(mode, { giveBack: true }) : restart()));
 
     ui.saved = el("p", { class: "savedbefore", role: "status", hidden: "" });
-    const readNow = el("button", { type: "button", class: "originread", text: t("movedRead") });
+    const readNow = el("button", { type: "button", class: "movedread", text: t("movedRead") });
     readNow.addEventListener("click", () => open(mode));
     ui.moved = el("p", { class: "originrow", role: "status", hidden: "" }, t("movedOn"), readNow);
     ui.originRow = el("p", { class: "originrow" }, ui.origin, ui.originRead, ui.originState);

@@ -236,7 +236,8 @@ header {
 .origin {
   color: var(--accent);
 }
-.originread {
+.originread,
+.movedread {
   padding: 1px 8px;
   font-size: 12px;
 }
