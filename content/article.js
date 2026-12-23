@@ -223,14 +223,10 @@
   const COMMENT_NAME = /^((.*[_-])?([Cc]omments?|disqus)([_-].*)?|[Cc]omments?[A-Z].*|(reply|replies)([_-].*)?)$/;
   const COMMENT_STATE = /^(has|with|no|show|hide)[_-]|[_-](open|opened|closed|enabled|disabled|on|off)$/i;
 
-  function extract(doc = document, { maxChars = Infinity } = {}) {
-    const body = doc.body;
-    if (!body) return null;
-    const view = doc.defaultView;
-
-    // 1) 글자를 가장 가까운 블록 요소별로 모은다.
+  // 글자를 담은 가장 가까운 블록 요소를 찾는 함수
+  function blockFinder({ body, defaultView: view }) {
     const displays = new Map();
-    const blockOf = (element) => {
+    return (element) => {
       for (let el = element; el && el !== body; el = el.parentElement) {
         let display = displays.get(el);
         if (display === undefined) displays.set(el, (display = view.getComputedStyle(el).display));
@@ -238,6 +234,54 @@
       }
       return body;
     };
+  }
+
+  // 인용을 화면의 글에서 찾아 고르고 그 자리로 옮긴다. 찾았으면 true. (찾는 일은 content/notes.js 의 locateQuote)
+  function showQuote(quote, doc = document) {
+    if (!doc.body) return false;
+    const blockOf = blockFinder(doc);
+    const places = []; // 글자 요소마다 모은 글에서의 시작 자리
+    let text = "";
+    let last = null;
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || !node.nodeValue.trim()) {
+        if (text) text += " "; // 낱말 사이의 빈칸만 든 요소
+        continue;
+      }
+      if (parent.closest(SKIP) || !(parent.checkVisibility?.({ visibilityProperty: true }) ?? true)) continue;
+      const block = blockOf(parent);
+      if (last && block !== last) text += "\n"; // 문단이 다르면 낱말이 이어 붙지 않게
+      last = block;
+      places.push({ node, at: text.length });
+      text += node.nodeValue;
+    }
+    const found = globalThis.__dualtrNotes.locateQuote(quote, text);
+    if (!found) return false;
+
+    const first = places.findLast(({ at }) => at <= found.start);
+    const end = places.findLast(({ at }) => at < found.end);
+    const range = doc.createRange();
+    range.setStart(first.node, found.start - first.at);
+    range.setEnd(end.node, found.end - end.at);
+    const view = doc.defaultView;
+    const selection = view.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    first.node.parentElement.scrollIntoView({ block: "center" });
+    // 화면보다 긴 문단이면 가운데로 옮겨도 그 문장은 밖에 있을 수 있다.
+    const { top, bottom } = range.getBoundingClientRect();
+    if (top < 0 || bottom > view.innerHeight) view.scrollBy(0, top - view.innerHeight / 3);
+    return true;
+  }
+
+  function extract(doc = document, { maxChars = Infinity } = {}) {
+    const body = doc.body;
+    if (!body) return null;
+
+    // 1) 글자를 가장 가까운 블록 요소별로 모은다.
+    const blockOf = blockFinder(doc);
     const skipped = new Map();
     const isSkipped = (element) => {
       let skip = skipped.get(element);
@@ -391,5 +435,5 @@
     return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated, source: original?.href ?? "", ...bylineOf(doc) };
   }
 
-  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, dayOf, linkedData, pickFrame };
+  globalThis.__dualtrArticle = { extract, showQuote, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, dayOf, linkedData, pickFrame };
 })();

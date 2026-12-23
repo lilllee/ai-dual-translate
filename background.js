@@ -198,6 +198,16 @@ async function extractArticle(tabId) {
   return pickFrame(results.map(({ frameId, result }) => ({ frameId, article: result })))?.article ?? null;
 }
 
+// 인용이 있는 자리를 화면에 보인다. 본문이 iframe 안에 있을 수 있어 모든 프레임에서 찾는다. 찾았으면 true.
+async function showQuote(tabId, quote) {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: (text) => globalThis.__dualtrArticle?.showQuote(text) ?? false,
+    args: [String(quote ?? "")],
+  });
+  return results.some(({ result }) => result === true);
+}
+
 // 패널이 연결(port)을 열고 { type: "start", mode, article, thread } 를 보내면 답을 쓰는 대로 흘려보낸다.
 // 패널이 연결을 끊으면(닫기·중지) 요청도 그만둔다.
 chrome.runtime.onConnect.addListener((port) => {
@@ -363,6 +373,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "dualtr:saveNote": // 읽기 패널의 'Obsidian에 남기기'
       saveNote(message).then(sendResponse);
+      return true;
+
+    case "dualtr:showQuote": // 패널의 인용에서 '원문에서 보기'
+      showQuote(sender.tab?.id, message.quote).then(sendResponse, () => sendResponse(false));
       return true;
 
     case "dualtr:findSaved": // 패널을 열 때: 이미 남긴 글인지

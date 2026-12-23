@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.21.0 — 2026-12-23
+
+- **From a quote to its place in the article**: under each quote in the insights, "Find it on the page" scrolls to the sentence and selects it. In the note it is a link that opens the article at that place (not for PDFs). Quotes from an original read together with a link post open the original.
+
 ## 0.20.0 — 2026-12-23
 
 - **The panel says when you already saved an article**, with the date. It also recognizes the original of a link post you saved, and the other way round. For this, opening the panel reads the front matter of the notes in your subfolder; nothing of it is sent anywhere.

@@ -63,8 +63,8 @@
   // 노트 안의 고정 문구. 화면 문구(i18n.js)가 아니라 노트의 내용이라, 번역할 언어를 따른다: 한국어면 한국어, 그 밖에는 영어.
   // insight, summary, analysis: 그 답이 써 온 소제목 (lib/prompts.js). 옛 버전의 이름도 둔다: 그때 남긴 노트를 덮어쓸 때 옛 정리가 남지 않게.
   const NOTE_LABELS = {
-    English: { keywords: "Keywords", memo: "My note", asked: "Questions and answers", explain: "Explain this part", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"], summary: ["One-line summary", "Key points", "Worth knowing"], analysis: ["Main claim", "How it is supported", "Strengths", "Weak points and gaps", "Takeaway"] },
-    Korean: { keywords: "키워드", memo: "내 메모", asked: "묻고 답한 것", explain: "이 부분 설명", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"], summary: ["한 줄 요약", "핵심 내용", "알아둘 점"], analysis: ["핵심 주장", "근거", "강점", "약점과 빈틈", "정리"] },
+    English: { keywords: "Keywords", memo: "My note", asked: "Questions and answers", explain: "Explain this part", jump: "Find it on the page", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"], summary: ["One-line summary", "Key points", "Worth knowing"], analysis: ["Main claim", "How it is supported", "Strengths", "Weak points and gaps", "Takeaway"] },
+    Korean: { keywords: "키워드", memo: "내 메모", asked: "묻고 답한 것", explain: "이 부분 설명", jump: "원문에서 보기", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"], summary: ["한 줄 요약", "핵심 내용", "알아둘 점"], analysis: ["핵심 주장", "근거", "강점", "약점과 빈틈", "정리"] },
   };
   // 요약과 분석의 첫 소제목: 옛 노트에 이것이 있으면 그 답을 남긴 적이 있는 노트다.
   const NOTE_FIRST = Object.fromEntries(["summary", "analysis"].map((kind) => [kind, Object.values(NOTE_LABELS).map((labels) => labels[kind][0])]));
@@ -287,14 +287,16 @@
   //   previous: 덮어쓸 노트의 글 (새 노트면 ""). 사용자가 적은 것을 여기서 옮겨 온다. 그 글은 다듬지 않는다:
   //             이미 그 폴더에 있던 사용자의 글이고, 다듬으면 직접 건 [[링크]]가 글자가 된다.
   //   title: 글의 제목 전체 (파일 이름의 제목은 80자에서 잘리고 못 쓰는 글자가 빠진다), author·published: 글쓴이와 발행일 (모르면 "")
+  //   quoteLinks: 인용에 원문의 그 자리로 가는 링크를 붙일지 (PDF 는 안 된다), introChars: quoteLink 를 볼 것
   //   source: 소개 글이 가리키는 원래 글의 주소 (없으면 "")
-  function buildNote({ url, title = "", author = "", published = "", source = "", saved, keywords = [], insight = "", asked = [], text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
+  function buildNote({ url, title = "", author = "", published = "", source = "", saved, keywords = [], insight = "", asked = [], text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "", quoteLinks = false, introChars = 0 }) {
     const labels = noteLabels(languageName);
     const count = (n) => Number(n ?? 0).toLocaleString("en-US");
     const notice = truncated ? labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)) : "";
+    const answers = sanitizeNoteBody(insight).trim();
     const kept = keepFromNote(previous, {
       memo: sanitizeNoteBody(memo).trim(),
-      insight: sanitizeNoteBody(insight).trim(),
+      insight: quoteLinks ? linkQuotes(answers, labels.jump, { text, url, source, introChars }) : answers,
       asked: asked.map((pair) => askedPair(pair, labels)),
       original: [notice, sanitizeNoteBody(text)].filter(Boolean).join("\n\n"),
     });
@@ -505,7 +507,7 @@
     const at = sections.findIndex((section) => labelsOf("original").includes(section.title));
     const body = (at < 0 ? sections : sections.slice(0, at))
       .filter((section) => !labelsOf("related").includes(section.title))
-      .map((section) => section.lines.join("\n").trim())
+      .map((section) => section.lines.filter((line) => !QUOTE_LINK.test(line)).join("\n").trim())
       .filter(Boolean)
       .join("\n\n");
     const dated = /^(\d{4}-\d{2}-\d{2}) (.+)$/.exec(stemOf(name));
@@ -745,6 +747,80 @@
     return true;
   }
 
+  // 인용이 글의 어디에 있는가: { start, end } (글자 자리) 또는 null. quoteIsReal 과 같은 눈으로 찾는다.
+  function locateQuote(quote, text) {
+    // 뼈대의 글자마다 원래 글에서의 자리를 적어 둔다.
+    let body = "";
+    const from = [];
+    const to = [];
+    let gap = false;
+    for (const { 0: letter, index } of String(text ?? "").matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+      for (const char of letter.normalize("NFKC").toLowerCase()) {
+        if (!/[\p{L}\p{N}\p{M}]/u.test(char)) {
+          gap = true;
+          continue;
+        }
+        const piece = gap && body ? ` ${char}` : char;
+        gap = false;
+        body += piece;
+        for (let i = 0; i < piece.length; i++) {
+          from.push(index);
+          to.push(index + letter.length);
+        }
+      }
+    }
+    const pieces = String(quote ?? "").split(/…|\.{3,}/).map(skeleton).filter(Boolean);
+    let start = -1;
+    let end = 0;
+    for (const piece of pieces) {
+      const at = findPiece(piece, body, end);
+      if (at < 0) return null;
+      if (start < 0) start = at;
+      end = at + piece.length;
+    }
+    return start < 0 ? null : { start: from[start], end: to[end - 1] };
+  }
+
+  // 인용이 있는 자리로 바로 가는 주소: { href, inOriginal } 또는 null. 브라우저가 #:~:text= 뒤의 글자를 찾아 그 자리를 보여 준다.
+  // introChars: 소개 글 뒤에 원래 글을 이어 붙였으면 원래 글이 시작하는 자리. 그 뒤의 인용은 원래 글의 주소로 간다.
+  function quoteLink(quote, { text, url, source = "", introChars = 0 }) {
+    const found = locateQuote(quote, text);
+    if (!found) return null;
+    const inOriginal = introChars > 0 && found.start >= introChars;
+    const page = String((inOriginal ? source : url) ?? "").split(":~:")[0];
+    if (!/^https?:\/\//i.test(page)) return null;
+    // 긴 문장은 앞 네 낱말과 뒤 네 낱말로 가리킨다. 띄어 쓰지 않는 언어에서는 낱말 가운데를 자르면 찾지 못하므로 통째로 적는다.
+    const encode = (words) => encodeURIComponent(words.join(" ")).replace(/[-()'*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    const words = text.slice(found.start, found.end).split(/\s+/);
+    const place = words.length > 9 ? `${encode(words.slice(0, 4))},${encode(words.slice(-4))}` : encode(words);
+    return { href: `${page}${page.includes("#") ? "" : "#"}:~:text=${place}`, inOriginal };
+  }
+
+  // 정리의 인용마다 그 자리로 가는 링크를 붙인다. 원문에서 찾지 못한 인용에는 붙이지 않는다.
+  // 다듬은 뒤에 붙인다: 이 링크는 우리가 만든 것이다.
+  function linkQuotes(markdown, label, page) {
+    const out = [];
+    let fence = "";
+    let quote = null;
+    const close = () => {
+      const link = quote && quoteLink(quote, page);
+      if (link) out.push(">", `> [${label}](${link.href})`);
+      quote = null;
+    };
+    for (const line of markdown.split("\n")) {
+      const quoted = fence ? null : /^> ?(.*)$/.exec(line);
+      if (quoted) quote ??= quoted[1];
+      else close();
+      const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+      if (!fence) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = "";
+      out.push(line);
+    }
+    close();
+    return out.join("\n");
+  }
+  const QUOTE_LINK = /^> \[[^\]]+\]\(\S+:~:text=\S+\)$/;
+
   // 번역을 같은 줄 끝에 괄호로 붙인 인용을 가른다. 인용에도 번역에도 괄호가 있을 수 있어서,
   // 뒤의 괄호부터 차례로 "그 앞까지가 원문에 있는가"를 본다.
   function splitTail(content, body) {
@@ -883,6 +959,8 @@
     digestNote,
     citedNumbers,
     savedBefore,
+    locateQuote,
+    quoteLink,
     noteKey,
     rankKeywords,
     cleanKeyword,

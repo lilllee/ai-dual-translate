@@ -6,7 +6,7 @@
   globalThis.__dualtrPanelLoaded = true;
 
   const { t } = globalThis.__dualtrI18n;
-  const { shareText, keepRealQuotes, citedNumbers } = globalThis.__dualtrNotes;
+  const { shareText, keepRealQuotes, citedNumbers, quoteLink } = globalThis.__dualtrNotes;
   const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis"), insight: t("tabInsight"), ask: t("tabAsk") };
   // "notes"(전에 읽은 글에 묻기)는 묻기 탭 안에 있는 또 하나의 대화다: 탭은 넷, 대화는 다섯.
   const KEYS = [...Object.keys(MODES), "notes"];
@@ -348,7 +348,7 @@
     }
     note = { state: "idle" };
     article = {
-      ...intro, text, totalChars, chars: text.length, truncated: text.length < totalChars, original: true,
+      ...intro, text, totalChars, chars: text.length, truncated: text.length < totalChars, original: true, introChars: front.length,
       author: intro.author || found.author, published: intro.published || found.published,
     };
     if (!ui) return;
@@ -687,8 +687,8 @@
     drawSaveBar();
     // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
     const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
-    const { title, text, truncated, chars, totalChars, pageUrl, source, author, published } = article;
-    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published }, insight, asked, memo, overwrite });
+    const { title, text, truncated, chars, totalChars, pageUrl, source, author, published, introChars } = article;
+    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published, introChars, quoteLinks: !pdfView }, insight, asked, memo, overwrite });
     clearInterval(heartbeat);
     if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
     if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed, related: result.related ?? [] };
@@ -826,6 +826,8 @@
     else if (entry.content && entry.rendered) node.append(el("p", { class: "plain", text: entry.content })); // 바꾸지 못했다
     else if (entry.state === "streaming") node.append(el("p", { class: "status", text: t("writing") }));
 
+    if (entry === threads.insight[0] && entry.state === "done" && article?.text && !pdfView) addJumps(node);
+
     // 같은 글을 다시 열어 앞서 만든 답을 보여 준 경우: 새 답이 아님을 알리고, 새로 받는 방법을 알려 준다.
     if (entry.cached && entry.state === "done") node.append(el("p", { class: "cached", text: t("cachedAnswer") }));
 
@@ -843,6 +845,25 @@
       node.append(box);
     }
     return node;
+  }
+
+  // 인사이트의 인용마다 "원문에서 보기": 이 페이지면 그 자리로 옮기고, 이어 읽은 원래 글이면 그 글을 새 탭에 연다.
+  function addJumps(node) {
+    for (const block of node.querySelectorAll("blockquote")) {
+      const quote = block.firstElementChild?.textContent ?? "";
+      const link = quoteLink(quote, { ...article, url: article.pageUrl });
+      if (!link) continue;
+      if (link.inOriginal) {
+        block.append(el("a", { class: "jump", href: link.href, target: "_blank", rel: "noopener noreferrer", text: t("quoteShow") }));
+        continue;
+      }
+      const button = el("button", { type: "button", class: "jump", text: t("quoteShow") });
+      button.addEventListener("click", async () => {
+        const shown = await ask({ type: "dualtr:showQuote", quote });
+        if (shown !== true) button.textContent = t("quoteMissing"); // 그 사이에 페이지가 글을 바꿨다
+      });
+      block.append(button);
+    }
   }
 
   // 전에 읽은 글로 답했을 때: 답이 번호로 든 글들. 누르면 그 글의 원문이 새 탭에 열린다.

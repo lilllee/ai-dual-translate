@@ -423,6 +423,16 @@ header {
   margin-top: -0.4em;
   font-size: 0.93em;
 }
+.answer .jump {
+  display: inline-block;
+  border: 0;
+  padding: 0;
+  background: none;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
 .answer hr {
   border: 0;
   border-top: 1px solid var(--line);

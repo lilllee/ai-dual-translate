@@ -239,7 +239,7 @@ try {
   check("남기면 파일 이름과 키워드를 보여 준다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드: LLM, AI-safety`, await saveState(ra));
   const noteA = await vault.read(FOLDER, fileA);
   check("노트는 머리말(제목, 주소, 날짜, 태그), 정리, 원문 순서다", noteA.startsWith(`---\ntitle: "How service workers stay alive"\nurl: "${urlA}"\nsaved: ${today}\ntags:\n  - LLM\n  - AI-safety\n---\n## 한 줄\n`) && noteA.includes("\n## 원문\n\n"), noteA.slice(0, 200));
-  check("노트에도 원문에 있는 인용만 들어간다", noteA.includes('\n## 기억할 문장\n\n> "That short life surprises people who are used to background pages."\n>\n> (짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)\n\n## 한 줄 요약\n\n가짜 요약.\n\n## 원문\n') && !noteA.includes("Workers never sleep"), noteA.slice(noteA.indexOf("## 기억할 문장"), noteA.indexOf("## 원문") + 8));
+  check("노트에도 원문에 있는 인용만 들어간다", noteA.includes('\n## 기억할 문장\n\n> "That short life surprises people who are used to background pages."\n>\n> (짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)\n>\n> [원문에서 보기](' + urlA + '#:~:text=That%20short%20life%20surprises,used%20to%20background%20pages)\n\n## 한 줄 요약\n\n가짜 요약.\n\n## 원문\n') && !noteA.includes("Workers never sleep"), noteA.slice(noteA.indexOf("## 기억할 문장"), noteA.indexOf("## 원문") + 8));
   const original = noteA.split("\n## 원문\n\n")[1] ?? "";
   check("원문 절에 글의 본문이 있다", original.includes("BODYMARK1") && original.includes("state has to live in storage"), original.slice(0, 200));
   const kept = ["\\<img", "\\![추적]", "\\[\\[가짜 링크]]", "[나쁜 링크\\](javascript:", "`​= this.file.name`"].filter((piece) => !noteA.includes(piece));
@@ -353,6 +353,19 @@ try {
   check("묻고 답한 것이 정리 뒤, 원문 앞에 들어간다", noteT2.includes("\n\n## 묻고 답한 것\n\n### 왜 사라지지?\n\n#### 한 줄 요약\n\n가짜 요약.\n\n") && noteT2.indexOf("## 묻고 답한 것") > noteT2.indexOf("\n## 한 줄 요약") && noteT2.indexOf("## 묻고 답한 것") < noteT2.indexOf("\n## 원문") && noteT2.split("\n## 한 줄\n").length === 2, noteT2.slice(0, 900));
   await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
   await board.close();
+
+  await step("     인용에서 원문의 자리로", a);
+  await a.eval("(getSelection().removeAllRanges(), scrollTo(0, 0), document.querySelector('article').style.paddingTop = '3000px', true)");
+  check("원문에 있는 인용에만 '원문에서 보기'가 있다", (await ra.q("[...root.querySelectorAll('.jump')].map((node) => node.textContent).join()")) === "원문에서 보기");
+  await ra.click(".jump");
+  await waitFor("고른 글", () => a.eval("String(getSelection()) !== ''"), 5000).catch(() => {});
+  const jumped = await a.eval("(() => { const { top, bottom } = getSelection().getRangeAt(0).getBoundingClientRect(); return { text: String(getSelection()).replace(/\\s+/g, ' '), seen: scrollY > 1000 && top >= 0 && bottom <= innerHeight }; })()").catch((err) => ({ err: err.message }));
+  check("누르면 그 문장이 골라지고 화면에 보인다", jumped.text === "That short life surprises people who are used to background pages" && jumped.seen, JSON.stringify(jumped));
+  await a.eval("(document.querySelector('article').style.paddingTop = '', document.querySelector('article').hidden = true)");
+  await ra.click(".jump");
+  await waitFor("못 찾음", async () => (await ra.text(".jump")) !== "원문에서 보기", 5000).catch(() => {});
+  check("글이 사라졌으면 찾지 못했다고 알린다", (await ra.text(".jump")) === "페이지에서 찾지 못했습니다", await ra.text(".jump"));
+  await a.eval("(document.querySelector('article').hidden = false, true)");
 
   // ===== [7] 공유용 복사 =====
   await step("[7] 공유용 복사", a);

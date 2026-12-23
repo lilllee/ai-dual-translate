@@ -15,6 +15,8 @@ const {
   digestNote,
   citedNumbers,
   savedBefore,
+  locateQuote,
+  quoteLink,
   rankKeywords,
   parseKeywords,
   oneLineOf,
@@ -349,6 +351,38 @@ test("물을 때 줄 노트: 메모·정리·직접 만든 절만 꺼내고 원�
   assert.equal(digest.text, "## 내 메모\n\n내 생각\n\n## 한 줄\n새 요점.\n\n## 따로 적은 절\n\n이어진다");
   assert.equal(digestNote("2026-12-04 옛 노트.md", '---\nurl: "https://e.com"\n---\n글\n').title, "옛 노트"); // 제목 속성이 없는 옛 노트
   assert.equal(digestNote("일기.md", "그냥 글"), null);
+});
+test("인용의 자리: 따옴표·띄어쓰기·강조가 달라도 찾고, 줄임표로 이은 것은 처음부터 끝까지다", () => {
+  const text = "앞 글. “Don’t  panic — it is\n only a test2.” 그리고 cafe\u0301 이야기.";
+  const cut = (quote) => {
+    const at = locateQuote(quote, text);
+    return at && text.slice(at.start, at.end);
+  };
+  assert.equal(cut('"Don\'t panic, it is only a test."'), "Don’t  panic — it is\n only a test");
+  assert.equal(cut("Don't panic … only a test"), "Don’t  panic — it is\n only a test");
+  assert.equal(cut("그리고 café"), "그리고 cafe\u0301");
+  assert.equal(cut("on't panic"), null);
+  assert.equal(cut("없는 문장"), null);
+  assert.equal(cut("…"), null);
+});
+test("인용으로 가는 주소: 긴 문장은 앞뒤 네 낱말, 이어 읽은 원래 글의 인용은 원래 글로", () => {
+  const intro = "짧은 소개 글이다. ";
+  const text = `${intro}one two (three) four five six-seven eight nine ten eleven.`;
+  const page = { text, url: "https://e.com/a", source: "https://o.com/b#top", introChars: intro.length };
+  assert.deepEqual(quoteLink("짧은 소개 글이다", page), { href: `https://e.com/a#:~:text=${encodeURIComponent("짧은 소개 글이다")}`, inOriginal: false });
+  assert.deepEqual(quoteLink("one two three four five six seven eight nine ten eleven", page), { href: "https://o.com/b#top:~:text=one%20two%20%28three%29%20four,eight%20nine%20ten%20eleven", inOriginal: true });
+  assert.equal(quoteLink("five six seven", { ...page, introChars: 0 }).href, "https://e.com/a#:~:text=five%20six%2Dseven");
+  assert.equal(quoteLink("없는 문장", page), null);
+  assert.equal(quoteLink("five six seven", { text, url: "file:///a" }), null);
+});
+test("노트의 인용에 원문의 자리로 가는 링크를 붙인다 (찾지 못한 것과 코드는 두고, 물을 때는 뺀다)", () => {
+  const insight = "## 기억할 문장\n\n> 둘째 문단도 스무 글자가 넘게\n>\n> (번역)\n\n> 없는 문장이다\n\n```\n> 첫 문단은 스무 글자가\n```";
+  const note = again("", { insight, quoteLinks: true });
+  const link = `> [원문에서 보기](https://e.com/a#:~:text=${encodeURIComponent("둘째 문단도 스무 글자가 넘게")})`;
+  assert.ok(note.includes(`> (번역)\n>\n${link}\n\n> 없는 문장이다\n\n\`\`\`\n> 첫 문단은 스무 글자가\n\`\`\`\n`), note);
+  assert.equal(again(note, { insight, quoteLinks: true }), note);
+  assert.ok(!again("", { insight }).includes("원문에서 보기"));
+  assert.ok(!digestNote("a.md", note).text.includes(":~:text="));
 });
 test("이미 남긴 글: 주소의 꼬리표가 달라도 알아보고, 원래 글이 같은 노트도 알려 준다", () => {
   const notes = [
