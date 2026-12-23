@@ -21,7 +21,7 @@ function check(name, ok, detail = "") {
 
 // ---------- 가짜 모델 서버 + 검사용 페이지 ----------
 
-const PAGES = ["article.html", "article-div.html", "article-frame.html", "article-old.html", "empty.html"];
+const PAGES = ["article.html", "article-div.html", "article-frame.html", "article-old.html", "article-comments.html", "empty.html"];
 const readRequests = []; // 읽기 패널이 보낸 요청
 const translateRequests = [];
 let modelsDelayMs = 0; // 모델 목록을 늦게 보내 볼 때만 올린다 (팝업이 목록을 받기 전의 모습을 보려고)
@@ -397,6 +397,17 @@ try {
   check("코드 뒤의 글도 이어서 보낸다", old.includes("BRMARK4"));
   check("사이트 이름이 아니라 글 제목을 제목으로 삼는다", old.includes("Title: Why plain pages last\n"), old.slice(0, 80));
   await o.close();
+
+  const cUrl = origin + "/article-comments.html";
+  const c = await openPage(cUrl);
+  await step("     댓글이 본문보다 훨씬 긴 페이지", c);
+  n = readRequests.length;
+  await command("summarize-page", cUrl);
+  await waitFor("요청", () => readRequests.length > n, 10000).catch(() => {});
+  const talk = readRequests[n]?.first ?? "";
+  check("댓글이 훨씬 길어도 글쓴이의 글을 빼놓지 않는다", talk.includes("LEADMARK1") && talk.includes("LEADMARK2") && talk.indexOf("LEADMARK2") < talk.indexOf("TALKMARK1"), talk.slice(0, 400));
+  check("메뉴와 바닥글은 보내지 않는다", !talk.includes("NAVMARK") && !talk.includes("AFTERMARK"), talk);
+  await c.close();
 
   const fUrl = origin + "/article-frame.html";
   const f = await openPage(fUrl);

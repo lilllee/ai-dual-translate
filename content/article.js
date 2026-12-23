@@ -55,6 +55,35 @@
     }
   }
 
+  const fold = (value) => value.replace(/\s+/g, " ").trim().toLowerCase();
+
+  // 본문으로 볼 만한 글: 링크뿐인 줄과 짧은 줄은 아니다.
+  const isContent = (block) => block.text.length >= 25 && block.linkChars < block.text.length * 0.5;
+
+  // 댓글이 본문보다 훨씬 길면 글자의 대부분을 품은 상자는 댓글 묶음이고, 그 앞의 본문이 통째로 빠진다.
+  // 글 제목과 고른 상자(inRoot) 사이에 남은 글이 본문이다. 화면 순서의 blocks 에서 그것을 돌려준다.
+  // 제목을 찾지 못하거나, 제목이 상자 안에 있거나, 사이의 글이 글쓴이·날짜 줄 정도면 빈 목록 (상자만 쓴다).
+  const LEAD_MIN = 100;
+  function leadBlocks(blocks, pageTitles) {
+    const end = blocks.findIndex((block) => block.inRoot);
+    // 탭 제목에는 사이트 이름이 붙는다 ("글 제목 | 사이트"). 가장 긴 조각을 글 제목으로 보고,
+    // 그런 줄이 없으면 첫 조각으로 다시 찾는다 (제목이 사이트 이름보다 짧은 글).
+    const pieces = pageTitles.map((title) => fold(title).split(/\s+[|·•»:–—-]+\s+/));
+    const longest = pieces.map((list) => list.reduce((a, b) => (b.length > a.length ? b : a)));
+    for (const name of [...longest, ...pieces.map((list) => list[0])]) {
+      if (name.length < 4) continue;
+      // 제목 줄에는 출처 주소 같은 것이 더 붙기도 한다. 제목을 언급할 뿐인 긴 문단은 제목 줄이 아니다.
+      const isTitle = (block) => block.text.length <= name.length + 60 && fold(block.text).includes(name);
+      if (blocks.some((block) => block.inRoot && block.kind === "heading" && isTitle(block))) return [];
+      const start = blocks.findIndex(isTitle);
+      if (start < 0 || start >= end) continue;
+      const lead = blocks.slice(start + 1, end);
+      const chars = lead.filter(isContent).reduce((sum, block) => sum + block.text.length, 0);
+      return chars >= LEAD_MIN ? lead : [];
+    }
+    return [];
+  }
+
   // 프레임별 결과 중 하나를 고른다. 보통은 맨 위 프레임이지만, 본문이 iframe 안에 있는 블로그도 있다.
   function pickFrame(results) {
     const found = results.filter((result) => result.article?.text);
@@ -191,7 +220,6 @@
     if (blocks.length === 0) return null;
 
     // 3) 본문 글자의 대부분을 품은 가장 안쪽 상자를 고른다. 링크뿐인 줄·짧은 줄은 무게에 넣지 않는다.
-    const isContent = (block) => block.text.length >= 25 && block.linkChars < block.text.length * 0.5;
     const weights = new Map();
     sumInto(weights, blocks.filter(isContent), (block) => block.text.length);
     const leaves = new Set(blocks.map((block) => block.el));
@@ -201,11 +229,13 @@
       (el) => [...el.children].filter((child) => weights.has(child) && !leaves.has(child)),
     );
 
-    // 4) 그 상자 안의 글을 순서대로 잇는다. 링크만 모인 짧은 줄(태그·공유 단추 줄)은 뺀다.
-    const kept = blocks.filter(
-      (block) =>
-        root.contains(block.el) &&
-        (block.kind === "heading" || !(block.linkChars > block.text.length * 0.7 && block.text.length < 100)),
+    // 4) 그 상자 안의 글을 순서대로 잇는다 (상자 앞에 본문이 남았으면 그것부터).
+    //    링크만 모인 짧은 줄(태그·공유 단추 줄)은 뺀다.
+    const ogTitle = doc.querySelector('meta[property="og:title"]')?.content?.trim() ?? "";
+    const pageTitles = [ogTitle, doc.title].map(fold).filter(Boolean);
+    for (const block of blocks) block.inRoot = root.contains(block.el);
+    const kept = [...leadBlocks(blocks, pageTitles), ...blocks.filter((block) => block.inRoot)].filter(
+      (block) => block.kind === "heading" || !(block.linkChars > block.text.length * 0.7 && block.text.length < 100),
     );
     const full = formatBlocks(kept);
     if (!full) return null;
@@ -213,9 +243,6 @@
 
     // 제목: 페이지 제목(탭 제목·og:title)에 들어 있는 h1·h2 가 글 제목이다. h1 이 사이트 이름인 곳이 있어서
     // h1 이라고 바로 믿지 않는다. 그런 제목이 없으면 본문 상자 안의 h1, 그것도 없으면 페이지 제목.
-    const fold = (value) => value.replace(/\s+/g, " ").trim().toLowerCase();
-    const ogTitle = doc.querySelector('meta[property="og:title"]')?.content?.trim() ?? "";
-    const pageTitles = [ogTitle, doc.title].map(fold).filter(Boolean);
     const named = blocks.filter(
       (block) =>
         block.kind === "heading" &&
@@ -224,13 +251,13 @@
         pageTitles.some((pageTitle) => pageTitle.includes(fold(block.text))),
     );
     const headline =
-      named.find((block) => root.contains(block.el)) ??
+      named.find((block) => block.inRoot) ??
       named.reduce((a, b) => (!a || b.text.length > a.text.length ? b : a), null) ??
-      blocks.find((block) => block.kind === "heading" && block.level === 1 && root.contains(block.el));
+      blocks.find((block) => block.kind === "heading" && block.level === 1 && block.inRoot);
     const title = headline?.text || ogTitle || doc.title.trim() || "";
 
     return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated };
   }
 
-  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, pickFrame };
+  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, pickFrame };
 })();

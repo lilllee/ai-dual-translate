@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../content/article.js";
 
-const { formatBlocks, truncateText, dominantNode, pickFrame } = globalThis.__dualtrArticle;
+const { formatBlocks, truncateText, dominantNode, leadBlocks, pickFrame } = globalThis.__dualtrArticle;
 
 // ---------- 본문 글 만들기 ----------
 
@@ -87,6 +87,42 @@ test("어느 자식도 대부분을 차지하지 않으면 거기서 멈춘다",
 
 test("글자가 없는 화면에서는 맨 위를 돌려준다", () => {
   assert.equal(find(node("body", 0, [node("div", 0)])), "body");
+});
+
+// ---------- 고른 상자 앞에 남은 본문 ----------
+
+// 화면 순서의 글 조각: 제목 줄, 글쓴이의 글, 그리고 고른 상자(댓글 묶음) 안의 글
+const piece = (text, extra = {}) => ({ kind: "paragraph", level: 0, linkChars: 0, inRoot: false, text, ...extra });
+const talk = piece("댓글입니다. ".repeat(20), { inRoot: true });
+const body = piece("글쓴이가 쓴 본문입니다. ".repeat(10));
+const titles = ["개발자가 문서를 잘 쓰려면 | 어떤 사이트"];
+const lead = (blocks) => leadBlocks(blocks, titles).map((block) => block.text);
+
+test("제목과 고른 상자 사이에 남은 본문을 찾는다 (댓글이 본문보다 훨씬 긴 페이지)", () => {
+  assert.deepEqual(lead([piece("첫 화면으로 가는 메뉴"), piece("개발자가 문서를 잘 쓰려면 (example.com)"), piece("8P by 누구"), body, talk]), ["8P by 누구", body.text]);
+  // 제목이 h1 이고 사이트 이름이 붙지 않은 경우
+  assert.deepEqual(lead([piece("개발자가 문서를 잘 쓰려면", { kind: "heading", level: 1 }), body, talk]), [body.text]);
+});
+
+test("제목이 사이트 이름보다 짧아도 찾는다", () => {
+  const blocks = [piece("짧은 제목", { kind: "heading", level: 1 }), body, talk];
+  assert.deepEqual(leadBlocks(blocks, ["짧은 제목 | 이름이 아주 긴 어떤 사이트"]).map((block) => block.text), [body.text]);
+});
+
+test("제목이 고른 상자 안에 있거나 없으면 더하지 않는다 (지금까지와 같다)", () => {
+  assert.deepEqual(lead([body, piece("개발자가 문서를 잘 쓰려면", { kind: "heading", level: 1, inRoot: true }), talk]), []);
+  assert.deepEqual(lead([body, talk]), []);
+  assert.deepEqual(leadBlocks([body, talk], []), []);
+});
+
+test("제목과 고른 상자 사이에 글쓴이·날짜 줄이나 링크뿐이면 더하지 않는다", () => {
+  const link = piece("다른 글 목록으로 가는 링크 ".repeat(10), { linkChars: 140 });
+  assert.deepEqual(lead([piece("개발자가 문서를 잘 쓰려면"), piece("김아무개 · 2026-12-03 · 8분"), link, talk]), []);
+});
+
+test("사이트 이름이나, 제목으로 시작할 뿐인 긴 글은 제목 줄이 아니다", () => {
+  assert.deepEqual(lead([piece("어떤 사이트", { kind: "heading", level: 1 }), body, talk]), []);
+  assert.deepEqual(lead([piece(`개발자가 문서를 잘 쓰려면 ${"무엇을 해야 하는지 적은 긴 글입니다. ".repeat(8)}`), body, talk]), []);
 });
 
 // ---------- 여러 프레임 중 고르기 ----------

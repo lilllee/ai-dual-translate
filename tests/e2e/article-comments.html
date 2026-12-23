@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Reviewing code nobody wrote | LinkBoard</title>
+    <style>
+      h1 { display: inline; font-size: 1.2rem; }
+    </style>
+  </head>
+  <body>
+    <!-- 링크를 올리고 토론하는 사이트. 요약 글보다 댓글이 훨씬 길고, 제목은 주소와 한 줄에 있다. -->
+    <div class="menu"><a href="/">LinkBoard</a> <a href="/new">NAVMARK Newest</a> <a href="/ask">Ask</a></div>
+    <div class="topic-table">
+      <div class="topic">
+        <div class="topic-title"><a href="https://example.com/post"><h1>Reviewing code nobody wrote</h1></a> <span>(example.com)</span></div>
+        <div class="topic-info">8P by someone 6 hours ago | 41 replies</div>
+        <div class="topic-body">
+          <ul>
+            <li>LEADMARK1 The author argues that generated code still needs one person who has read every line of it.</li>
+            <li>LEADMARK2 Reviews go faster when the change arrives with a note about what was deliberately left out.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="talk">
+        <h4>Opinions</h4>
+        <ul id="talk"></ul>
+      </div>
+    </div>
+    <div class="bottom">AFTERMARK LinkBoard is a place to share links and talk about them with other people every day.</div>
+    <script>
+      document.querySelector("#talk").innerHTML = Array.from(
+        { length: 12 },
+        (_, i) => `<li>TALKMARK${i + 1} A long opinion about reviewing generated code, with a story from work and a few caveats at the end.</li>`,
+      ).join("");
+    </script>
+  </body>
+</html>

@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.9.1 — 2026-12-23
+
+- **Fixed**: on pages where the comments are much longer than the article (link boards such as GeekNews), only the comments were read and the article itself was dropped. Text left between the title and the chosen block is now kept, in front of it. The same rule brings back an opening paragraph that sits outside the main block on some sites.
+
 ## 0.9.0 — 2026-12-09
 
 - Summarize or analyze a text PDF alongside its original tab. PDF.js extracts text on the device and the existing analysis model receives the text. The reader shows the page range and flags truncation or pages without extractable text.
