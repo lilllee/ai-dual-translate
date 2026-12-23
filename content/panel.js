@@ -565,8 +565,8 @@
     drawSaveBar();
     // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
     const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
-    const { title, text, truncated, chars, totalChars, pageUrl, source } = article;
-    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source }, insight, memo, overwrite });
+    const { title, text, truncated, chars, totalChars, pageUrl, source, author, published } = article;
+    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published }, insight, memo, overwrite });
     clearInterval(heartbeat);
     if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
     if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed, related: result.related ?? [] };

@@ -17,7 +17,7 @@ test("새 글: 하위 폴더를 만들고 노트를 쓴다", async () => {
   const result = await saveArticleNote(base(root));
   assert.deepEqual(result, { ok: true, file: "2026-12-04 Hello.md", keywords: ["LLM", "RAG"], keywordsFailed: false, related: [] });
   const note = (await root.getDirectoryHandle("읽은 글")).read("2026-12-04 Hello.md");
-  assert.ok(note.startsWith('---\nurl: "https://e.com/a"\nsaved: 2026-12-04\ntags:\n  - LLM\n  - RAG\n---\n## 한 줄\n'));
+  assert.ok(note.startsWith('---\ntitle: "Hello"\nurl: "https://e.com/a"\nsaved: 2026-12-04\ntags:\n  - LLM\n  - RAG\n---\n## 한 줄\n'));
 });
 test("돌려주는 키워드는 노트에 적힌 태그 그대로다", async () => {
   const root = fakeDir();
@@ -78,7 +78,7 @@ test("덮어쓰기: 메모, 직접 만든 절과 속성, 태그, 끝에 덧붙�
   assert.deepEqual(result.keywords.includes("Rust") && result.keywords.includes("LLM"), true);
   assert.equal(
     dir.read(first.file),
-    '---\nurl: "https://e.com/a"\nsaved: 2026-12-01\ntags:\n  - LLM\n  - RAG\n  - 일/검색\n  - Rust\nstatus: 읽음\n---\n' +
+    '---\ntitle: "Hello"\nurl: "https://e.com/a"\nsaved: 2026-12-01\ntags:\n  - LLM\n  - RAG\n  - 일/검색\n  - Rust\nstatus: 읽음\n---\n' +
       "## 내 메모\n\n써먹자\n\n## 한 줄\n새 요점.\n\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n## 원문\n\n본문.\n\n내가 끝에 붙인 글\n",
   );
 });

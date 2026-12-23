@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.15.0 — 2026-12-23
+
+- **Notes record the full title, author and publication date** (`title`, `author`, `published`). The title was only in the file name, cut at 80 characters. Author and date are written only when the page states them.
+
 ## 0.14.0 — 2026-12-23
 
 - **Original article of a link post**: on sites that post a link and discuss it (Hacker News, GeekNews), the page behind the title is shown as a link in the panel and saved in the note's `source` property.

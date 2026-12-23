@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../content/article.js";
 
-const { formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, pickFrame } = globalThis.__dualtrArticle;
+const { formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, dayOf, linkedData, pickFrame } = globalThis.__dualtrArticle;
 
 // ---------- 본문 글 만들기 ----------
 
@@ -167,6 +167,22 @@ test("제목에 걸린, 다른 사이트로 가는 링크가 원래 글이다", 
     "http 가 아님": { ...out, href: "javascript:alert(1)" },
     "깨진 주소": { ...out, href: "https://%zz" },
   })) assert.equal(originalLink([link], titles, "www.board.kr"), "", why);
+});
+
+// ---------- 글쓴이와 발행일 ----------
+
+test("발행일은 적힌 그대로의 날을 쓰고, 알아볼 수 없으면 비운다", () => {
+  assert.equal(dayOf("2026-12-01T23:30:00-08:00"), "2026-12-01"); // 시간대를 바꾸지 않는다
+  assert.equal(dayOf("2026/3/5"), "2026-03-05");
+  assert.equal(dayOf("Dec 1, 2026"), "2026-12-01");
+  for (const bad of ["", null, "어제", "1970-01-01", "2026-13-01", "2026-02-31", "3 days ago", "20261201"]) assert.equal(dayOf(bad), "", String(bad));
+});
+
+test("구조화된 정보에서 글의 글쓴이와 발행일을 찾는다 (깨진 것은 건너뛴다)", () => {
+  const post = { "@type": "BlogPosting", author: [{ name: "김하나" }, "Lee"], datePublished: "2026-12-01" };
+  assert.deepEqual(linkedData(["{깨짐", JSON.stringify({ "@graph": [{ "@type": "WebSite", author: "사이트" }, post] })]), { author: "김하나, Lee", published: "2026-12-01" });
+  assert.deepEqual(linkedData([JSON.stringify([{ "@type": ["NewsArticle"], author: { name: "https://e.com/u/1" } }])]), { author: "", published: "" });
+  assert.deepEqual(linkedData(["null", "3"]), { author: "", published: "" });
 });
 
 // ---------- 여러 프레임 중 고르기 ----------

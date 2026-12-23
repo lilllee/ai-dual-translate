@@ -218,7 +218,7 @@ try {
   await waitState(ra, "남겼습니다");
   check("남기면 파일 이름과 키워드를 보여 준다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드: LLM, AI-safety`, await saveState(ra));
   const noteA = await vault.read(FOLDER, fileA);
-  check("노트는 머리말(주소, 날짜, 태그), 정리, 원문 순서다", noteA.startsWith(`---\nurl: "${urlA}"\nsaved: ${today}\ntags:\n  - LLM\n  - AI-safety\n---\n## 한 줄\n`) && noteA.includes("\n## 원문\n\n"), noteA.slice(0, 200));
+  check("노트는 머리말(제목, 주소, 날짜, 태그), 정리, 원문 순서다", noteA.startsWith(`---\ntitle: "How service workers stay alive"\nurl: "${urlA}"\nsaved: ${today}\ntags:\n  - LLM\n  - AI-safety\n---\n## 한 줄\n`) && noteA.includes("\n## 원문\n\n"), noteA.slice(0, 200));
   check("노트에도 원문에 있는 인용만 들어간다", noteA.includes('\n## 기억할 문장\n\n> "That short life surprises people who are used to background pages."\n>\n> (짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)\n\n## 원문\n') && !noteA.includes("Workers never sleep"), noteA.slice(noteA.indexOf("## 기억할 문장"), noteA.indexOf("## 원문") + 8));
   const original = noteA.split("\n## 원문\n\n")[1] ?? "";
   check("원문 절에 글의 본문이 있다", original.includes("BODYMARK1") && original.includes("state has to live in storage"), original.slice(0, 200));
@@ -246,6 +246,7 @@ try {
   const filesAfterB = await vault.list(FOLDER);
   const fileB = filesAfterB.find((name) => name !== fileA);
   const noteB = fileB ? await vault.read(FOLDER, fileB) : "";
+  check("페이지가 알려 주는 글쓴이와 발행일이 노트에 있다", noteB.startsWith(`---\ntitle: "Notes on batching requests"\nurl: "${urlB}"\nauthor: "Dana Park"\npublished: 2026-11-30\nsaved: ${today}\n`), noteB.slice(0, 200));
   check("이미 있는 키워드는 그 표기로 적힌다", filesAfterB.length === 2 && noteB.includes("\ntags:\n  - LLM\n  - RAG\n---\n"), `${JSON.stringify(filesAfterB)} ${noteB.slice(0, 120)}`);
   check("메모는 노트 맨 앞에 다듬어져 들어간다", noteB.includes("---\n## 내 메모\n\n나중에 써먹자 \\![x]") && noteB.includes("\n\n## 한 줄\n") && !noteB.includes(" ![x]("), noteB.slice(0, 220));
   check("남긴 뒤에도 메모 칸의 글은 그대로다", (await rb.q("root.querySelector('.memo').value")) === "나중에 써먹자 ![x](https://example.com/p.png)");
@@ -272,7 +273,7 @@ try {
   check("키워드를 못 받아도 남기고, 그렇게 알린다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드는 뽑지 못했습니다.`, await saveState(ra));
   const noteA2 = await vault.read(FOLDER, fileA);
   check("덮어쓰기를 누르면 그 파일에 다시 쓴다 (새 파일을 만들지 않는다)", (await vault.list(FOLDER)).length === 2 && noteA2.includes("\n## 한 줄\n"), noteA2.slice(0, 120));
-  check("덮어써도 처음 날짜, 태그, 직접 더한 속성이 남고 새 메모가 들어간다", noteA2.startsWith(`---\nurl: "${urlA}"\nsaved: 2026-01-02\ntags:\n  - LLM\n  - AI-safety\nstatus: 읽음\n---\n## 내 메모\n\n다시 읽고 적은 메모\n\n## 한 줄\n`), noteA2.slice(0, 220));
+  check("덮어써도 처음 날짜, 태그, 직접 더한 속성이 남고 새 메모가 들어간다", noteA2.startsWith(`---\ntitle: "How service workers stay alive"\nurl: "${urlA}"\nsaved: 2026-01-02\ntags:\n  - LLM\n  - AI-safety\nstatus: 읽음\n---\n## 내 메모\n\n다시 읽고 적은 메모\n\n## 한 줄\n`), noteA2.slice(0, 220));
   check("덮어써도 직접 만든 절과 끝에 덧붙인 글이 남는다 (원문은 한 번만)", noteA2.includes("\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n") && noteA2.endsWith("\n\n끝에 덧붙인 글\n") && noteA2.split("BODYMARK1").length === 2, noteA2.slice(-300));
   await ra.memo("");
 
@@ -286,7 +287,7 @@ try {
   await waitState(rt, "남겼습니다");
   const fileT = (await vault.list(FOLDER)).find((name) => name.includes("편집기"));
   const noteT = fileT ? await vault.read(FOLDER, fileT) : "";
-  check("소개 글의 노트에 원래 글의 주소가 있다 (꼬리표는 뗀다)", noteT.startsWith(`---\nurl: "${urlT}"\nsource: "https://editor.example.com/blog/focus"\nsaved: ${today}\n`) && !noteT.includes("REPLYMARK"), noteT.slice(0, 200));
+  check("소개 글의 노트에 원래 글의 주소가 있다 (꼬리표는 뗀다)", noteT.startsWith(`---\ntitle: "기존 편집기는 사라지고 있다"\nurl: "${urlT}"\nsource: "https://editor.example.com/blog/focus"\nsaved: ${today}\n`) && !noteT.includes("REPLYMARK"), noteT.slice(0, 200));
   await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
   await board.close();
 

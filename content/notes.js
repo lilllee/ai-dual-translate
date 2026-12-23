@@ -263,8 +263,9 @@
   //            이 링크는 우리가 폴더의 파일 이름으로 만든 것이라 다듬지 않는다 (다듬으면 링크가 글자가 된다).
   //   previous: 덮어쓸 노트의 글 (새 노트면 ""). 사용자가 적은 것을 여기서 옮겨 온다. 그 글은 다듬지 않는다:
   //             이미 그 폴더에 있던 사용자의 글이고, 다듬으면 직접 건 [[링크]]가 글자가 된다.
+  //   title: 글의 제목 전체 (파일 이름의 제목은 80자에서 잘리고 못 쓰는 글자가 빠진다), author·published: 글쓴이와 발행일 (모르면 "")
   //   source: 소개 글이 가리키는 원래 글의 주소 (없으면 "")
-  function buildNote({ url, source = "", saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
+  function buildNote({ url, title = "", author = "", published = "", source = "", saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
     const labels = noteLabels(languageName);
     const count = (n) => Number(n ?? 0).toLocaleString("en-US");
     const notice = truncated ? labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)) : "";
@@ -291,8 +292,11 @@
 
     const lines = [
       "---",
+      ...property("title", quoted(oneSpace(String(title)).slice(0, 300))),
       breakTemplater(`url: ${JSON.stringify(String(url ?? ""))}`),
       ...property("source", /^https?:\/\//i.test(source) ? quoted(noteKey(source)) : ""),
+      ...property("author", quoted(oneSpace(String(author)).slice(0, 100))),
+      ...property("published", /^\d{4}-\d{2}-\d{2}$/.test(published) ? published : ""),
       `saved: ${kept.saved || saved}`,
     ];
     if (tags.length > 0) lines.push("tags:", ...tags.map((tag) => `  - ${yamlTag(tag)}`));

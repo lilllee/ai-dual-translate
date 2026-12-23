@@ -128,6 +128,72 @@
     return "";
   }
 
+  // ---------- 글쓴이와 발행일 ----------
+
+  // 날짜는 적힌 그대로의 날(YYYY-MM-DD)만 쓴다: 시간대를 바꾸면 하루가 밀린다. 알아볼 수 없으면 "".
+  function dayOf(value) {
+    const text = String(value ?? "").trim();
+    const written = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/.exec(text);
+    let parts = written?.slice(1).map(Number);
+    if (!parts) {
+      const date = /[a-z]{3}/i.test(text) && /\d{4}/.test(text) ? new Date(text) : null; // "Dec 1, 2026"
+      if (!date || Number.isNaN(date.getTime())) return "";
+      parts = [date.getFullYear(), date.getMonth() + 1, date.getDate()];
+    }
+    const [year, month, day] = parts;
+    const real = new Date(year, month - 1, day);
+    if (year < 1990 || real.getMonth() !== month - 1 || real.getDate() !== day) return ""; // 1970-01-01, 2026-13-40
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  const AUTHOR_MAX = 100;
+  // 글쓴이 자리에 주소나 문장이 든 곳이 있다. 사람(이나 단체)의 이름처럼 보이는 것만 받는다.
+  function cleanAuthor(value) {
+    const name = String(value ?? "").replace(/\s+/g, " ").trim().replace(/^by\s+/i, "");
+    return name && name.length <= AUTHOR_MAX && !/^(https?:|www\.|@?$)|[<>{}]/i.test(name) ? name : "";
+  }
+
+  // 페이지에 든 구조화된 정보(JSON-LD)에서 글의 글쓴이와 발행일을 찾는다. texts: <script type="application/ld+json"> 의 글들
+  function linkedData(texts) {
+    const found = { author: "", published: "" };
+    const list = (value) => (Array.isArray(value) ? value : value == null ? [] : [value]);
+    const visit = (node, depth) => {
+      if (!node || typeof node !== "object" || depth > 4) return;
+      if (Array.isArray(node)) return node.forEach((item) => visit(item, depth + 1));
+      if (list(node["@type"]).some((type) => /(Article|Posting|Report)$/.test(String(type)))) {
+        const names = list(node.author).map((author) => cleanAuthor(typeof author === "string" ? author : author?.name));
+        found.author ||= cleanAuthor([...new Set(names.filter(Boolean))].join(", "));
+        found.published ||= dayOf(node.datePublished);
+      }
+      visit(node["@graph"], depth + 1);
+      visit(node.mainEntity, depth + 1);
+    };
+    for (const text of texts) {
+      try {
+        visit(JSON.parse(text), 0);
+      } catch {
+        // 깨진 JSON 을 넣어 둔 페이지가 있다
+      }
+    }
+    return found;
+  }
+
+  // 글쓴이와 발행일: 구조화된 정보 → 머리의 meta → 글 안의 표시. 확실하지 않으면 비워 둔다 (틀린 이름이 노트에 남는 것보다 낫다).
+  function bylineOf(doc) {
+    const data = linkedData([...doc.querySelectorAll('script[type="application/ld+json"]')].map((script) => script.textContent));
+    const meta = (...names) =>
+      names.map((name) => doc.querySelector(`meta[property="${name}" i], meta[name="${name}" i], meta[itemprop="${name}" i]`)?.content).filter(Boolean);
+    const first = (values, clean) => values.map(clean).find(Boolean) ?? "";
+    const articles = doc.querySelectorAll("article");
+    const times = [...doc.querySelectorAll('[itemprop="datePublished"]'), ...(articles.length === 1 ? articles[0].querySelectorAll("time[datetime]") : [])];
+    return {
+      author: data.author || first([...meta("author", "article:author", "citation_author", "dc.creator"), doc.querySelector('[rel="author"], [itemprop="author"]')?.textContent], cleanAuthor),
+      published:
+        data.published ||
+        first([...meta("article:published_time", "datePublished", "citation_publication_date", "dc.date", "date", "pubdate"), ...times.map((time) => time.getAttribute("datetime") ?? time.getAttribute("content"))], dayOf),
+    };
+  }
+
   // 프레임별 결과 중 하나를 고른다. 보통은 맨 위 프레임이지만, 본문이 iframe 안에 있는 블로그도 있다.
   function pickFrame(results) {
     const found = results.filter((result) => result.article?.text);
@@ -321,8 +387,8 @@
 
     const links = [...body.querySelectorAll("a[href]")].map((link) => ({ href: link.href, text: link.textContent }));
     const source = originalLink(links, pageTitles, doc.location.hostname);
-    return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated, source };
+    return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated, source, ...bylineOf(doc) };
   }
 
-  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, pickFrame };
+  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, dayOf, linkedData, pickFrame };
 })();

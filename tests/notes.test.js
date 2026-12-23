@@ -330,6 +330,15 @@ test("노트: 소개 글이면 원래 글의 주소를 적는다 (꼬리표는 �
   for (const source of ["", undefined, "javascript:alert(1)"]) assert.ok(!again("", { source }).includes("source:"));
   assert.ok(!again("", { source: "https://e.com/<%tp.x%>" }).includes("<%"));
 });
+test("노트: 제목 전체, 글쓴이, 발행일을 머리말에 적고, 모르는 것은 적지 않는다", () => {
+  const full = { title: '긴 "제목"\n전부: a/b', author: "김하나", published: "2026-12-01" };
+  const note = again("", full);
+  assert.ok(note.startsWith('---\ntitle: "긴 \\"제목\\" 전부: a/b"\nurl: "https://e.com/a"\nauthor: "김하나"\npublished: 2026-12-01\nsaved: 2026-12-20\ntags:\n'), note);
+  assert.equal(again(note, full), note);
+  assert.equal(readNoteHead(note).url, "https://e.com/a");
+  const bare = again("", { published: "2026-12-01\nevil: 1" });
+  assert.ok(!/^(title|author|published|evil):/m.test(bare), bare);
+});
 test("다시 남기기: 우리가 채우는 속성을 사용자가 고쳤으면 그대로 두고, 비워 뒀거나 없으면 채운다", () => {
   const source = "https://blog.example.com/focus";
   const first = again("", { source });
