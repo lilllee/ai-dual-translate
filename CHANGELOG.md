@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.28.2 — 2026-12-23
+
+- Fewer repeated requests: when a model puts the paragraph separator at the end of a line instead of on its own line, the reply is now used as it is instead of asking for each paragraph again.
+
 ## 0.28.1 — 2026-12-23
 
 - Fixed: a paragraph whose translation you removed while it was still loading came back when the answer arrived.

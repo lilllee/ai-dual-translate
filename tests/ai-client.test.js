@@ -114,6 +114,15 @@ test("응답 끝에 구분자가 하나 더 붙어도 문단 수가 맞으면 �
   assert.deepEqual(await translateTexts(["First.", "Second."], CONFIG, { fetch }), ["첫째.", "둘째."]);
 });
 
+test("구분자를 앞 문단의 끝에 붙여 답해도, 나눈 수가 맞으면 받아들인다", async () => {
+  const { fetch, calls } = fakeFetch(jsonReply("첫째%%\n\n둘째%% \n%%\n셋째."));
+  assert.deepEqual(await translateTexts(["1.", "2.", "3."], CONFIG, { fetch }), ["첫째", "둘째", "셋째."]);
+  assert.equal(calls.length, 1);
+  // 본문에 든 것에서는 나누지 않는다
+  const inText = fakeFetch(jsonReply("값은 100%%\n이다.\n%%\n둘째."));
+  assert.deepEqual(await translateTexts(["1.", "2."], CONFIG, { fetch: inText.fetch }), ["값은 100%%\n이다.", "둘째."]);
+});
+
 test("응답 문단 수가 다르면 문단을 하나씩 따로 다시 요청한다", async () => {
   const { fetch, calls } = fakeFetch(
     jsonReply("첫째와 둘째가 합쳐진 문단."),
