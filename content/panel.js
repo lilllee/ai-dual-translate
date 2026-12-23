@@ -129,6 +129,7 @@
       model: el("span", { class: "model" }),
       title: el("p", { class: "title" }),
       meta: el("span", { class: "meta" }),
+      origin: el("a", { class: "origin", target: "_blank", rel: "noopener noreferrer" }), // 소개 글이면 원래 글로 가는 링크
       body: el("details", { class: "body" }), // 읽은 본문: 무엇을 보고 답했는지 펼쳐 볼 수 있다
       bodyText: el("div", { class: "bodytext", tabindex: "0", role: "region", "aria-label": t("bodyShow") }),
       scroll: el("div", { class: "scroll" }),
@@ -173,7 +174,7 @@
 
     ui.body.append(el("summary", {}, ui.meta, el("span", { class: "peek", text: t("bodyShow") })), ui.bodyText);
     ui.body.addEventListener("toggle", fillBody);
-    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.body), ui.thread);
+    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.origin, ui.body), ui.thread);
     for (const type of ["wheel", "touchmove", "pointerdown"]) {
       ui.scroll.addEventListener(type, () => (pinned = false), { passive: true }); // 사용자가 직접 스크롤한다
     }
@@ -564,8 +565,8 @@
     drawSaveBar();
     // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
     const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
-    const { title, text, truncated, chars, totalChars, pageUrl } = article;
-    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars }, insight, memo, overwrite });
+    const { title, text, truncated, chars, totalChars, pageUrl, source } = article;
+    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source }, insight, memo, overwrite });
     clearInterval(heartbeat);
     if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
     if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed, related: result.related ?? [] };
@@ -622,6 +623,15 @@
     if (ui.bodyText.textContent !== text) ui.bodyText.textContent = text;
   }
 
+  // 원래 글의 주소는 웹 페이지에서 온 것이다: http(s) 가 아니면 보이지 않는다.
+  function drawOrigin() {
+    const url = /^https?:\/\//i.test(article?.source ?? "") ? article.source : "";
+    ui.origin.hidden = !url;
+    if (!url) return;
+    ui.origin.href = url;
+    ui.origin.textContent = t("originLink", { host: new URL(url).hostname.replace(/^www\./, "") });
+  }
+
   function draw() {
     if (!host) return;
     const readingAt = ui.scroll.scrollTop; // 다시 그려도 읽던 자리는 그대로
@@ -629,6 +639,7 @@
     ui.thread.textContent = "";
     ui.body.hidden = !article || !!article.missing;
     if (ui.body.hidden) ui.body.open = false;
+    drawOrigin();
 
     if (!article) {
       ui.title.textContent = document.title;

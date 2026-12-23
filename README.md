@@ -98,6 +98,7 @@ Once, at the start:
 
 - It writes only inside one subfolder of the folder you chose (`Reading` by default; change it in settings). Other notes are neither read nor changed.
 - Keywords are asked from the model when you save and written to the note's `tags` property. The model is told to reuse the tags already in that folder first, so notes end up linked. They work in the tag pane and search right away; in the graph view, turn on **Tags** in the filters to see them as nodes.
+- For a link post (Hacker News, GeekNews and the like), the address of the **original article** behind the title is written to the `source` property. The panel shows that link too.
 - Tags cannot contain spaces, so `AI safety` is written `AI-safety` (`C++` becomes `Cpp`, `C#` becomes `Csharp`).
 - **Related notes**: up to three notes in that folder that share tags with this one are written under `## Related` as `[[links]]`, so articles connect directly in Obsidian's graph and backlinks. The panel lists them after saving, and a title opens that article's original page in a new tab. They are picked by most shared tags, then rarer tags, then newer notes, without another model call. A single shared tag links two notes only when that tag is rare in the folder.
 - **A line of your own**: type in the box above the buttons and it goes to the top of the note (`## My note`). It is optional. It is cleaned like the rest (see below), so links and tags typed there stay plain text.

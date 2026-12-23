@@ -2,6 +2,11 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.14.0 — 2026-12-23
+
+- **Original article of a link post**: on sites that post a link and discuss it (Hacker News, GeekNews), the page behind the title is shown as a link in the panel and saved in the note's `source` property.
+- When a note is overwritten, a `source` you edited by hand is kept.
+
 ## 0.13.0 — 2026-12-23
 
 - **Ask tab**: ask about the page without making a summary first.

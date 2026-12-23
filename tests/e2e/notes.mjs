@@ -20,7 +20,7 @@ function check(name, ok, detail = "") {
 
 // ---------- 가짜 모델 서버 + 검사용 페이지 ----------
 
-const PAGES = ["article.html", "article-div.html"];
+const PAGES = ["article.html", "article-div.html", "article-thread.html"];
 const readRequests = []; // 읽기 패널이 보낸 요청 (요약 · 분석 · 인사이트)
 const keywordRequests = []; // 남길 때 키워드를 묻는 요청
 let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
@@ -275,6 +275,20 @@ try {
   check("덮어써도 처음 날짜, 태그, 직접 더한 속성이 남고 새 메모가 들어간다", noteA2.startsWith(`---\nurl: "${urlA}"\nsaved: 2026-01-02\ntags:\n  - LLM\n  - AI-safety\nstatus: 읽음\n---\n## 내 메모\n\n다시 읽고 적은 메모\n\n## 한 줄\n`), noteA2.slice(0, 220));
   check("덮어써도 직접 만든 절과 끝에 덧붙인 글이 남는다 (원문은 한 번만)", noteA2.includes("\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n") && noteA2.endsWith("\n\n끝에 덧붙인 글\n") && noteA2.split("BODYMARK1").length === 2, noteA2.slice(-300));
   await ra.memo("");
+
+  // 소개 글: 원래 글의 주소가 노트에 남는다
+  const urlT = origin + "/article-thread.html";
+  const board = await openPage(urlT);
+  await step("     소개 글 남기기", board);
+  const rt = await openInsight(board, urlT);
+  nextKeywords = "IDE";
+  await rt.click(".save");
+  await waitState(rt, "남겼습니다");
+  const fileT = (await vault.list(FOLDER)).find((name) => name.includes("편집기"));
+  const noteT = fileT ? await vault.read(FOLDER, fileT) : "";
+  check("소개 글의 노트에 원래 글의 주소가 있다 (꼬리표는 뗀다)", noteT.startsWith(`---\nurl: "${urlT}"\nsource: "https://editor.example.com/blog/focus"\nsaved: ${today}\n`) && !noteT.includes("REPLYMARK"), noteT.slice(0, 200));
+  await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
+  await board.close();
 
   // ===== [7] 공유용 복사 =====
   await step("[7] 공유용 복사", a);

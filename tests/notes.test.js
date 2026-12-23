@@ -325,6 +325,20 @@ test("다시 남기기: 고친 것이 없으면 같은 노트가 나온다", () 
   assert.equal(again(first, { memo: "메모", related: [{ file: "2026-12-01 A.md", shared: ["LLM"] }] }), first);
   assert.equal(again(first, { saved: "2026-12-25", related: [{ file: "2026-12-01 A.md", shared: ["LLM"] }] }), first); // 메모 칸이 비어 있어도 메모는 남는다
 });
+test("노트: 소개 글이면 원래 글의 주소를 적는다 (꼬리표는 떼고, http(s) 가 아니면 적지 않는다)", () => {
+  assert.ok(again("", { source: "https://blog.example.com/focus?utm_source=board&p=1#top" }).startsWith('---\nurl: "https://e.com/a"\nsource: "https://blog.example.com/focus?p=1"\nsaved: '));
+  for (const source of ["", undefined, "javascript:alert(1)"]) assert.ok(!again("", { source }).includes("source:"));
+  assert.ok(!again("", { source: "https://e.com/<%tp.x%>" }).includes("<%"));
+});
+test("다시 남기기: 우리가 채우는 속성을 사용자가 고쳤으면 그대로 두고, 비워 뒀거나 없으면 채운다", () => {
+  const source = "https://blog.example.com/focus";
+  const first = again("", { source });
+  assert.equal(again(first, { source }), first);
+  const edited = first.replace(`source: "${source}"`, "source:\n  - https://a.example/1\n  - https://b.example/2\nstatus: 읽음");
+  assert.equal(again(edited, { source }), first.replace(`source: "${source}"`, "source:\n  - https://a.example/1\n  - https://b.example/2").replace("  - LLM\n", "  - LLM\nstatus: 읽음\n"));
+  assert.equal(again(first.replace(`source: "${source}"`, "source: "), { source }), first);
+  assert.equal(again(again(""), { source }), first);
+});
 test("다시 남기기: 새 메모는 있던 메모 아래에 붙고, 고쳐 이어 쓴 메모는 바꾼다", () => {
   const first = again("", { memo: "옛 메모" });
   assert.ok(again(first, { memo: "딴 생각" }).includes("## 내 메모\n\n옛 메모\n\n딴 생각\n\n## 한 줄"));

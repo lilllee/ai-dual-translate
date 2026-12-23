@@ -106,6 +106,28 @@
     return blocks;
   }
 
+  // 소개 글(링크를 올리고 이야기하는 사이트)이 가리키는 원래 글: 글 제목에 걸린, 다른 사이트로 가는 링크.
+  //   links: [{ href, text }] (페이지 순서대로), pageTitles: fold 한 페이지 제목들, host: 이 페이지의 호스트
+  // 제목과 똑같은 글자의 링크만 본다: 본문 속의 링크나 "출처" 링크는 무엇을 가리키는지 알 수 없다.
+  function originalLink(links, pageTitles, host) {
+    const bare = (name) => name.toLowerCase().replace(/^www\./, "");
+    const here = bare(host);
+    for (const { href, text } of links) {
+      const name = fold(text);
+      if (name.length < 4 || !/^https?:\/\//i.test(href)) continue;
+      const isTitle = pageTitles.some((title) => title.startsWith(name) && /^\s*([|·•–—:-]|$)/.test(title.slice(name.length)));
+      if (!isTitle) continue;
+      let there;
+      try {
+        there = bare(new URL(href).hostname);
+      } catch {
+        continue;
+      }
+      if (there !== here && !there.endsWith(`.${here}`) && !here.endsWith(`.${there}`)) return href;
+    }
+    return "";
+  }
+
   // 프레임별 결과 중 하나를 고른다. 보통은 맨 위 프레임이지만, 본문이 iframe 안에 있는 블로그도 있다.
   function pickFrame(results) {
     const found = results.filter((result) => result.article?.text);
@@ -297,8 +319,10 @@
       blocks.find((block) => block.kind === "heading" && block.level === 1 && block.inRoot);
     const title = headline?.text || ogTitle || doc.title.trim() || "";
 
-    return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated };
+    const links = [...body.querySelectorAll("a[href]")].map((link) => ({ href: link.href, text: link.textContent }));
+    const source = originalLink(links, pageTitles, doc.location.hostname);
+    return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated, source };
   }
 
-  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, pickFrame };
+  globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, pickFrame };
 })();

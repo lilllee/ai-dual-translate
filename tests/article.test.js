@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../content/article.js";
 
-const { formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, pickFrame } = globalThis.__dualtrArticle;
+const { formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, pickFrame } = globalThis.__dualtrArticle;
 
 // ---------- 본문 글 만들기 ----------
 
@@ -151,6 +151,22 @@ test("글의 한 절일 뿐인 'Comments' 와 'Discussion' 은 남긴다", () =>
 
 test("앞에 본문이 거의 없으면 댓글을 남긴다 (토론이 곧 내용인 글)", () => {
   assert.equal(texts([piece("어떻게들 하시나요?"), head("댓글과 토론"), talk, talk]).length, 4);
+});
+
+// ---------- 원래 글 ----------
+
+test("제목에 걸린, 다른 사이트로 가는 링크가 원래 글이다", () => {
+  const titles = ["새 편집기 focus 공개 | 링크모음"];
+  const out = { href: "https://blog.example.com/focus", text: " 새 편집기  Focus 공개 " };
+  assert.equal(originalLink([{ href: "https://board.kr/", text: "링크모음" }, out], titles, "board.kr"), out.href);
+  for (const [why, link] of Object.entries({
+    "같은 사이트": { ...out, href: "https://board.kr/topic?id=1" },
+    "하위 도메인": { ...out, href: "https://m.board.kr/topic?id=1" },
+    "제목의 일부": { ...out, text: "새 편집기" },
+    "다른 글자": { ...out, text: "원문 보기" },
+    "http 가 아님": { ...out, href: "javascript:alert(1)" },
+    "깨진 주소": { ...out, href: "https://%zz" },
+  })) assert.equal(originalLink([link], titles, "www.board.kr"), "", why);
 });
 
 // ---------- 여러 프레임 중 고르기 ----------

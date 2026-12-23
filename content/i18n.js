@@ -96,6 +96,7 @@
       metaChars: "{chars} characters",
       metaTruncated: "The article is long: read the first {chars} characters of {total}.",
       bodyShow: "Text that was read",
+      originLink: "Original: {host}",
 
       // 인사이트 아래: Obsidian 에 남기기, 공유용 복사
       noteSave: "Save to Obsidian",
@@ -260,6 +261,7 @@
       metaChars: "본문 {chars}자",
       metaTruncated: "본문이 길어 앞부분 {chars}자만 읽었습니다 (전체 {total}자)",
       bodyShow: "읽은 본문",
+      originLink: "원래 글: {host}",
 
       noteSave: "Obsidian에 남기기",
       noteSaving: "남기는 중…",

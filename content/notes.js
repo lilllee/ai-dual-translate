@@ -263,7 +263,8 @@
   //            이 링크는 우리가 폴더의 파일 이름으로 만든 것이라 다듬지 않는다 (다듬으면 링크가 글자가 된다).
   //   previous: 덮어쓸 노트의 글 (새 노트면 ""). 사용자가 적은 것을 여기서 옮겨 온다. 그 글은 다듬지 않는다:
   //             이미 그 폴더에 있던 사용자의 글이고, 다듬으면 직접 건 [[링크]]가 글자가 된다.
-  function buildNote({ url, saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
+  //   source: 소개 글이 가리키는 원래 글의 주소 (없으면 "")
+  function buildNote({ url, source = "", saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
     const labels = noteLabels(languageName);
     const count = (n) => Number(n ?? 0).toLocaleString("en-US");
     const notice = truncated ? labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)) : "";
@@ -276,7 +277,24 @@
     const tags = [...kept.tags, ...uniqueTags(keywords).filter((tag) => !known.has(lower(tag)))];
     const links = related.filter((note) => linkable(note.file)).map((note) => `- [[${stemOf(note.file)}]] (${uniqueTags(note.shared ?? []).join(", ")})`);
 
-    const lines = ["---", breakTemplater(`url: ${JSON.stringify(String(url ?? ""))}`), `saved: ${kept.saved || saved}`];
+    // 우리가 채우는 속성. 덮어쓸 노트에 같은 이름이 있으면 그것을 이 자리에 그대로 둔다: 사용자가 고쳐 적었을 수 있다.
+    const property = (name, value) => {
+      const mine = value ? [breakTemplater(`${name}: ${value}`)] : [];
+      const at = kept.properties.findIndex((line) => line.toLowerCase().startsWith(`${name}:`));
+      if (at < 0) return mine;
+      let end = at + 1;
+      while (end < kept.properties.length && !PROPERTY.test(kept.properties[end])) end++;
+      const old = kept.properties.splice(at, end - at);
+      return old.length === 1 && /:\s*$/.test(old[0]) ? mine : old; // 이름만 있고 비어 있으면 채운다
+    };
+    const quoted = (value) => (value ? JSON.stringify(value) : "");
+
+    const lines = [
+      "---",
+      breakTemplater(`url: ${JSON.stringify(String(url ?? ""))}`),
+      ...property("source", /^https?:\/\//i.test(source) ? quoted(noteKey(source)) : ""),
+      `saved: ${kept.saved || saved}`,
+    ];
     if (tags.length > 0) lines.push("tags:", ...tags.map((tag) => `  - ${yamlTag(tag)}`));
     lines.push(...kept.properties, "---");
     if (kept.top) lines.push(kept.top, "");
@@ -339,11 +357,12 @@
     return previous.trim();
   }
 
-  // 머리말에서 우리가 쓰지 않는 속성의 줄들 (목록 값은 다음 줄로 이어진다)
+  const PROPERTY = /^([^\s#:-][^:]*):/; // 머리말에서 속성이 시작되는 줄
+  // 머리말에서 주소·날짜·태그가 아닌 속성의 줄들 (목록 값은 다음 줄로 이어진다)
   function otherProperties(front) {
     let ours = false;
     return front.filter((line) => {
-      const name = /^([^\s#:-][^:]*):/.exec(line)?.[1];
+      const name = PROPERTY.exec(line)?.[1];
       if (name) ours = /^(url|saved|tags?)$/i.test(name.trim());
       return !ours && line.trim() !== "";
     });

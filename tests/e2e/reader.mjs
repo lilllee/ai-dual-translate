@@ -458,11 +458,14 @@ try {
     const at = readRequests.length;
     await command("summarize-page", origin + path);
     await waitFor("요청", () => readRequests.length > at, 10000).catch(() => {});
+    originShown = await reader(page).q("(() => { const link = root.querySelector('.origin'); return link.hidden ? null : [link.textContent, link.href, link.rel]; })()");
     await page.close();
     return readRequests[at]?.first ?? "";
   };
+  let originShown = null;
   for (const path of ["/article-thread.html", "/article-thread.html?named"]) {
     const thread = await extractAt(path);
+    check("소개 글의 원래 글로 가는 링크가 패널에 보인다", JSON.stringify(originShown) === JSON.stringify(["원래 글: editor.example.com", "https://editor.example.com/blog/focus?utm_source=board", "noopener noreferrer"]), JSON.stringify(originShown));
     check("댓글은 빼고 본문만 보낸다", thread.includes("POSTMARK1") && thread.includes("POSTMARK5") && !thread.includes("REPLYMARK"), thread.slice(0, 500));
   }
   for (const path of ["/article-thread.html?ask", "/article-thread.html?ask&named"]) {
