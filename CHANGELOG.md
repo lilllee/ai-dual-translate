@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.9.4 — 2026-12-23
+
+- **The same article with tracking tags in its address is the same article**: `utm_…`, `fbclid`, `gclid` and similar, and `ref=` followed by a site name, are ignored when checking whether an article was already saved. Everything else in the address (`topic?id=…`, `ref=main`) still counts. The note keeps the address you saved from.
+
 ## 0.9.3 — 2026-12-23
 
 - **Related notes are stricter**: when two notes share only one tag, they are linked only if that tag is rare in the folder (on one other note, or on 4% of them at most). Broad tags such as `AI-Safety` or `AI-Agents` alone no longer connect articles that have little to do with each other. Notes already written are not changed.

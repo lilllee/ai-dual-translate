@@ -455,11 +455,23 @@
 
   // 같은 글인지 가리는 열쇠: 주소에서 글 안의 자리(#제목)를 뗀다. 목차를 눌러 주소 끝이 바뀌어도 같은 글이다.
   // "#/…" 와 "#!…" 는 페이지 주소로 쓰이는 것이라 남긴다.
+  // 어디서 눌렀는지 적는 꼬리표(utm_… 따위)도 뗀다. 나머지 값은 글을 가리킬 수 있어(topic?id=…) 그대로 둔다.
   function noteKey(url) {
     const text = String(url ?? "");
-    const at = text.indexOf("#");
-    return at < 0 || /^#[/!]/.test(text.slice(at)) ? text : text.slice(0, at);
+    const hash = text.indexOf("#");
+    const page = hash < 0 ? text : text.slice(0, hash);
+    const place = hash >= 0 && /^#[/!]/.test(text.slice(hash)) ? text.slice(hash) : "";
+    const at = page.indexOf("?");
+    if (at < 0) return page + place;
+    const all = page.slice(at + 1).split("&");
+    const left = all.filter((pair) => !isTracking(pair));
+    if (left.length === all.length) return page + place;
+    return page.slice(0, at) + (left.length > 0 ? `?${left.join("&")}` : "") + place;
   }
+
+  // ref 는 버전이나 가지 이름으로도 쓰인다 (?ref=v1.2, ?ref=main): 값이 사이트 이름(hackertab.dev)일 때만 꼬리표다.
+  const TRACKING = /^(utm_\w+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|yclid|twclid|igshid|mc_cid|mc_eid|mkt_tok|_hsenc|_hsmi)(=|$)/i;
+  const isTracking = (pair) => TRACKING.test(pair) || /^ref=(?:[\w-]+\.)+[a-z]{2,}$/i.test(pair);
 
   // ---------- 전에 읽은 관련 글 ----------
 

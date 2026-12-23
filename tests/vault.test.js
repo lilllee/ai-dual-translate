@@ -163,6 +163,11 @@ test("같은 글인지는 글 안의 자리(#제목)를 떼고 가린다. 주소
   assert.equal((await saveArticleNote(base(dir(), { url: "https://e.com/a#intro" }))).code, "EXISTS");
   assert.equal((await saveArticleNote(base(dir(), { url: "https://e.com/#/post/2" }))).ok, true);
 });
+test("추적 꼬리표가 붙은 주소로 남긴 글도 같은 글로 본다", async () => {
+  const dir = () => fakeDir({ "읽은 글": fakeDir({ "a.md": ours("https://e.com/topic?id=1&utm_source=rss&ref=hackertab.dev", ["LLM"]) }) });
+  assert.equal((await saveArticleNote(base(dir(), { url: "https://e.com/topic?id=1" }))).code, "EXISTS");
+  assert.equal((await saveArticleNote(base(dir(), { url: "https://e.com/topic?id=2&utm_source=rss" }))).ok, true);
+});
 test("전에 남긴 글 가운데 태그가 겹치는 것을 노트에 잇고 돌려준다", async () => {
   const root = fakeDir({ "읽은 글": fakeDir({ "2026-12-01 A.md": ours("https://e.com/1", ["llm", "eval"]), "2026-12-02 B.md": ours("https://e.com/2", ["Rust"]) }) });
   const result = await saveArticleNote(base(root)); // 이 글의 키워드: LLM, RAG (이미 있는 표기 llm 을 따른다)

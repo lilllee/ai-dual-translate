@@ -506,3 +506,12 @@ test("같은 글을 가리는 열쇠: 글 안의 자리(#제목)는 떼고, 주�
   assert.equal(noteKey("https://e.com/#/post/1"), "https://e.com/#/post/1");
   assert.equal(noteKey("https://e.com/#!/post/1"), "https://e.com/#!/post/1");
 });
+test("같은 글을 가리는 열쇠: 어디서 눌렀는지 적은 꼬리표는 떼고, 글을 가리키는 값은 남긴다", () => {
+  const { noteKey } = globalThis.__dualtrNotes;
+  assert.equal(noteKey("https://e.com/topic?id=39021&utm_source=x&utm_medium=rss&utm_campaign=news&ref=hackertab.dev"), "https://e.com/topic?id=39021");
+  assert.equal(noteKey("https://e.com/a?utm_source=x#intro"), "https://e.com/a");
+  assert.equal(noteKey("https://e.com/a?fbclid=1&gclid=2&mc_cid=3&UTM_Source=4"), "https://e.com/a");
+  assert.equal(noteKey("https://e.com/?utm_source=x#/post/1"), "https://e.com/#/post/1");
+  // 글을 가리키는 값, 버전이나 가지 이름인 ref, 이름이 비슷할 뿐인 값은 그대로 둔다. 남은 값은 고쳐 쓰지 않는다
+  for (const url of ["https://e.com/topic?id=1", "https://e.com/doc?ref=v1.2", "https://e.com/doc?ref=main", "https://e.com/a?utmost=1&q=a%20b+c", "https://e.com/a?"]) assert.equal(noteKey(url), url);
+});
