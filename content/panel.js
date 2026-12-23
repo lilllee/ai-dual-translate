@@ -537,7 +537,7 @@
   // 단추 줄은 그 탭의 첫 답이 다 온 뒤에만 붙는다.
   function firstAnswer(key) {
     const first = threads[key][0];
-    return first?.role === "assistant" && first.state === "done" && first.content ? first.content : null;
+    return (first?.role === "assistant" && first.state === "done" && first.content?.trim()) || null;
   }
 
   // 노트에 남길 정리: 지금까지 받아 둔 첫 답을 모두. 나중에 다시 볼 것(인사이트)을 앞에 둔다.

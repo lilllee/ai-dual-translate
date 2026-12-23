@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.21.1 — 2026-12-23
+
+- Fixed an extra blank line between the insights and the summary in a saved note.
+
 ## 0.21.0 — 2026-12-23
 
 - **From a quote to its place in the article**: under each quote in the insights, "Find it on the page" scrolls to the sentence and selects it. In the note it is a link that opens the article at that place (not for PDFs). Quotes from an original read together with a link post open the original.
