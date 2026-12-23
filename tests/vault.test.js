@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeDir } from "./fake-dir.js";
-import { readNotes, saveArticleNote, scanNotes, writeFile } from "../lib/vault.js";
+import { findSaved, readNotes, saveArticleNote, scanNotes, writeFile } from "../lib/vault.js";
 
 // 폴더에 노트 쓰기 (lib/vault.js). 진짜 폴더 대신 메모리 안의 가짜 폴더(tests/fake-dir.js)를 쓴다.
 
@@ -116,6 +116,12 @@ test("물을 때 노트 읽기: 최근 것부터 한도까지 담고, 우리 노
   const some = await readNotes({ root, folder: "읽은 글", maxChars: 5 }); // 제목 한 글자 + 본문
   assert.deepEqual([some.total, some.notes.map((n) => n.text)], [3, ["셋", "둘"]]);
   assert.deepEqual(await readNotes({ root: fakeDir(), folder: "읽은 글", maxChars: 1000 }), { notes: [], total: 0 });
+});
+test("이미 남긴 글인지 찾기: 폴더가 없으면 조용히 null", async () => {
+  const root = fakeDir({ "읽은 글": fakeDir({ "남.md": "# 남", "깨짐.md": "x", "a.md": ours("https://e.com/1", ["LLM"]) }, { unreadable: ["깨짐.md"] }) });
+  assert.deepEqual(await findSaved({ root, folder: "읽은 글", url: "https://e.com/1#h" }), { same: true, date: "2026-12-01" });
+  assert.equal(await findSaved({ root, folder: "읽은 글", url: "https://e.com/2" }), null);
+  assert.equal(await findSaved({ root: fakeDir(), folder: "읽은 글", url: "https://e.com/1" }), null);
 });
 test("키워드를 못 받아도 노트는 저장한다", async () => {
   for (const askKeywords of [async () => { throw new Error("서버 꺼짐"); }, async () => "I cannot help with that request, the note seems to be empty."]) {

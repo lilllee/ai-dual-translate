@@ -314,12 +314,20 @@ try {
   check("'이 글' 쪽은 따로 비어 있다", (await ra.q("root.querySelectorAll('.question').length")) === 0);
   await ra.click("[data-mode=insight]");
 
+  const revisit = await openPage(urlA + "?utm_source=letter");
+  await step("     남긴 글을 다시 열 때", revisit);
+  const rv = await openInsight(revisit, urlA + "?utm_source=letter");
+  await waitFor("남긴 날", () => rv.q("!root.querySelector('.savedbefore').hidden"), 5000).catch(() => {});
+  check("남긴 날을 알려 준다 (주소의 꼬리표가 달라도)", (await rv.text(".savedbefore")) === "2026-01-02에 남긴 글입니다.", String(await rv.text(".savedbefore")));
+  await revisit.close();
+
   // 소개 글: 원래 글의 주소가 노트에 남는다
   const urlT = origin + "/article-thread.html";
   const board = await openPage(urlT);
   await step("     소개 글 남기기", board);
   const rt = await openInsight(board, urlT);
   nextKeywords = "IDE";
+  check("남긴 적이 없는 글에는 아무 말도 없다", (await rt.q("root.querySelector('.savedbefore').hidden")) === true);
   await rt.click("[data-mode=summary]");
   await rt.done();
   await waitFor("요약의 단추 줄", () => rt.q("!!root.querySelector('.savebar')"), 5000).catch(() => {});

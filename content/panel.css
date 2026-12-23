@@ -212,6 +212,14 @@ header {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.savedbefore {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.savedbefore[hidden] {
+  display: none;
+}
 .originrow {
   display: flex;
   flex-wrap: wrap;

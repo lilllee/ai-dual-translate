@@ -31,6 +31,7 @@
   const MEMO_MAX = 1000;
   let originState = "idle"; // 원래 글 읽기: "idle" | "reading" | "failed"
   let askScope = "ask"; // 묻기 탭에서 마지막으로 고른 쪽 ("ask" 이 글 | "notes" 전에 읽은 글)
+  let savedBefore = null; // 이 글을 전에 남긴 적이 있으면 { same, date }
   let keepAsked = null; // 묻고 답한 것도 노트에 남길지. null 이면 아직 고르지 않았다: 묻기 탭에서는 남기고, 정리 탭에서는 남기지 않는다
   let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
@@ -101,6 +102,7 @@
     threads = { ...perMode(() => []), notes: threads.notes };
     note = { state: "idle" };
     memo = "";
+    savedBefore = null;
     keepAsked = null;
     quote = "";
     originState = "idle";
@@ -196,11 +198,12 @@
     ui.copy.addEventListener("click", copyAnswer);
     ui.again.addEventListener("click", () => (ports[mode] ? stop(mode, { giveBack: true }) : restart()));
 
+    ui.saved = el("p", { class: "savedbefore", role: "status", hidden: "" });
     ui.originRow = el("p", { class: "originrow" }, ui.origin, ui.originRead, ui.originState);
     ui.originRead.addEventListener("click", readOriginal);
     ui.body.append(el("summary", {}, ui.meta, el("span", { class: "peek", text: t("bodyShow") })), ui.bodyText);
     ui.body.addEventListener("toggle", fillBody);
-    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.originRow, ui.body), ui.thread);
+    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.saved, ui.originRow, ui.body), ui.thread);
     for (const type of ["wheel", "touchmove", "pointerdown"]) {
       ui.scroll.addEventListener(type, () => (pinned = false), { passive: true }); // 사용자가 직접 스크롤한다
     }
@@ -292,12 +295,24 @@
       // 본문을 못 찾은 페이지라도 고른 부분이 있으면 그것만으로 묻는다.
       if (!found && quote) found = { title: document.title, text: quote, chars: quote.length, totalChars: quote.length, truncated: false, fromQuote: true };
       if (location.href !== pageUrl) return; // 읽는 사이에 다른 글로 넘어갔다
-      article ??= { ...(found ?? { missing: true }), pageUrl }; // pageUrl: 글이 iframe 안에 있어도 이 탭의 주소
+      if (!article) {
+        article = { ...(found ?? { missing: true }), pageUrl }; // pageUrl: 글이 iframe 안에 있어도 이 탭의 주소
+        if (found) lookUpSaved();
+      }
       if (!host) return; // 읽는 사이에 닫았다
       draw();
       if (mode === "ask" && host.shadowRoot.activeElement === ui.panel) focusPanel();
     }
     if (!asks(mode) && !article.missing && threads[mode].length === 0) generate(mode); // 묻기는 질문을 기다린다
+  }
+
+  // 이미 남긴 글이면 알려 준다. 노트의 제목이나 메모는 받지 않는다: 패널은 웹 페이지 안에 있어서 페이지가 읽을 수 있다.
+  async function lookUpSaved() {
+    const { pageUrl, source } = article;
+    const found = await ask({ type: "dualtr:findSaved", url: pageUrl, source });
+    if (!found?.date || article?.pageUrl !== pageUrl) return;
+    savedBefore = found;
+    if (ui) drawOrigin();
   }
 
   // 본문을 읽는다. 글이 조금 늦게 뜨는 페이지(나중에 채우는 사이트, iframe 안의 글)가 있어 몇 번 더 읽어 본다.
@@ -732,6 +747,8 @@
 
   // 원래 글의 주소는 웹 페이지에서 온 것이다: http(s) 가 아니면 보이지 않는다.
   function drawOrigin() {
+    ui.saved.hidden = mode === "notes" || !savedBefore;
+    if (savedBefore) ui.saved.textContent = savedBefore.same ? t("noteSavedBefore", { date: savedBefore.date }) : t("noteSavedOther", { date: savedBefore.date });
     const url = mode !== "notes" && /^https?:\/\//i.test(article?.source ?? "") ? article.source : "";
     ui.originRow.hidden = !url;
     if (!url) return;

@@ -509,7 +509,19 @@
       .filter(Boolean)
       .join("\n\n");
     const dated = /^(\d{4}-\d{2}-\d{2}) (.+)$/.exec(stemOf(name));
-    return { file: name, title: field("title") || (dated ? dated[2] : stemOf(name)), date: field("saved") || (dated ? dated[1] : ""), url: head.url, keywords: head.keywords, text: body };
+    return { file: name, title: field("title") || (dated ? dated[2] : stemOf(name)), date: field("saved") || (dated ? dated[1] : ""), url: head.url, source: field("source"), keywords: head.keywords, text: body };
+  }
+
+  // 지금 보는 글을 남긴 적이 있는지: { same, date } 또는 null. notes: digestNote 한 것들.
+  // same 이 false 면 이 글 자체가 아니라 원래 글이 같은 노트다 (소개 글을 남겼거나, 소개 글이 가리키는 원래 글을 남겼다).
+  function savedBefore(notes, { url, source = "" }) {
+    const here = noteKey(url);
+    const original = source ? noteKey(source) : "";
+    const latest = (found) => found.map((note) => note.date).sort().at(-1);
+    const same = notes.filter((note) => noteKey(note.url) === here);
+    if (same.length > 0) return { same: true, date: latest(same) };
+    const other = notes.filter((note) => (note.source && [here, original].includes(noteKey(note.source))) || (original && noteKey(note.url) === original));
+    return other.length > 0 ? { same: false, date: latest(other) } : null;
   }
 
   // 답이 근거로 든 노트의 번호: "[3]", "[1, 4]". 나온 순서대로 한 번씩.
@@ -870,6 +882,7 @@
     readNoteHead,
     digestNote,
     citedNumbers,
+    savedBefore,
     noteKey,
     rankKeywords,
     cleanKeyword,

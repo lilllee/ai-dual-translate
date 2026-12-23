@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.20.0 — 2026-12-23
+
+- **The panel says when you already saved an article**, with the date. It also recognizes the original of a link post you saved, and the other way round. For this, opening the panel reads the front matter of the notes in your subfolder; nothing of it is sent anywhere.
+
 ## 0.19.0 — 2026-12-23
 
 - **Questions and answers can go into the note.** A checkbox appears once you have asked something about the page: on in the Ask tab, off in the others. Each save adds the new ones after the old. The Ask tab can also save them on their own, without a summary.

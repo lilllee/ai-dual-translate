@@ -8,7 +8,7 @@ import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { renderMarkdown } from "./lib/render.js";
 import { buildKeywordMessages, buildNotesMessages, buildReadMessages } from "./lib/prompts.js";
-import { getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
+import { findSaved, getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
 import { batchFor, loadSettings, resolveReadService, resolveService, targetLanguageOf } from "./lib/settings.js";
 import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
@@ -365,6 +365,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       saveNote(message).then(sendResponse);
       return true;
 
+    case "dualtr:findSaved": // 패널을 열 때: 이미 남긴 글인지
+      savedNoteOf(message).then(sendResponse, () => sendResponse(null));
+      return true;
+
     case "dualtr:openOptions": // 패널(웹 페이지 안)에서는 설정 화면을 직접 열 수 없다
       chrome.runtime.openOptionsPage();
       break;
@@ -378,6 +382,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
   }
 });
+
+// 폴더를 고르지 않았거나 권한이 없으면 조용히 null (묻지도, 알리지도 않는다).
+async function savedNoteOf({ url, source }) {
+  const root = await getVaultHandle();
+  if (!root || (await permissionOf(root)) !== "granted") return null;
+  return findSaved({ root, folder: (await loadSettings()).notesFolder, url, source });
+}
 
 // 글 하나를 사용자가 고른 폴더에 노트로 남긴다: 폴더 훑기 → 키워드 묻기 → 쓰기 (lib/vault.js).
 // 쓰는 곳이 여기(service worker)인 까닭: 폴더 권한은 확장의 것이라, 웹 페이지 안의 패널은 쓸 수 없다.
