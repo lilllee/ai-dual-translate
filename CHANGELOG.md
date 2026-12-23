@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.27.0 — 2026-12-23
+
+- **Translate one paragraph.** Right-click on a paragraph → **Translate this paragraph**, without turning translation on for the tab. The same menu item removes the translation again.
+
 ## 0.26.0 — 2026-12-23
 
 - **Always translate a site.** Tick **Always translate …** in the popup and pages on that site are translated as soon as they open. The list can be edited in the settings and is empty at first. Turning translation off in a tab keeps it off while the tab stays on that site.

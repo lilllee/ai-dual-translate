@@ -67,6 +67,10 @@
     if (area === "local" && changes.settings) cache.clear();
   });
 
+  // 마지막으로 우클릭한 자리. 메뉴를 눌렀다는 알림에는 어디서 눌렀는지가 없어서 기억해 둔다.
+  let pointed = null;
+  window.addEventListener("contextmenu", (event) => (pointed = new WeakRef(event.composedPath()[0])), true);
+
   // 켜기·끄기·멈춤·재개는 background 가 탭의 모든 프레임에 함께 알린다.
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     switch (message?.type) {
@@ -82,6 +86,9 @@
         break;
       case "dualtr:resume":
         if (active) resume();
+        break;
+      case "dualtr:one": // 우클릭 메뉴의 '이 문단 번역'
+        void translateOne(pointed?.deref());
         break;
       case "dualtr:redo": // 팝업의 '다시 번역': 기억한 번역을 버리고 처음부터 다시 받는다
         cache.clear();
@@ -662,6 +669,68 @@
     chrome.runtime.sendMessage({ type: "dualtr:failed", message: error.message }).catch(() => {});
   }
 
+  // ---------- 문단 하나만 번역 ----------
+
+  // 번역을 켜지 않은 채로 한 문단만 번역해 붙인다. 이미 번역문이 있으면 그것을 지운다.
+  async function translateOne(element) {
+    const block = element?.isConnected ? blockAt(element) : null;
+    if (!block) return showToast(t("oneMissing"), null);
+    if (wrappers.has(block)) return forgetBlock(block);
+    if (!active) config = await chrome.runtime.sendMessage({ type: "dualtr:getConfig" }).catch(() => null);
+    if (!config) return showToast(t("errDisconnected"), null);
+
+    const root = block.getRootNode();
+    if (!stylesApplied()) addStyles(document);
+    if (root instanceof ShadowRoot && !(styleSheet && root.adoptedStyleSheets.includes(styleSheet))) addStyles(root);
+    intersection?.unobserve(block);
+    const text = normalize(block.innerText);
+    const rich = toSource(block, text);
+    const item = { block, text, source: rich?.source ?? text, elements: rich?.elements ?? null };
+    const cached = cache.get(item.source);
+    if (cached !== undefined) return showTranslation(item, cached);
+
+    const wrapper = insertWrapper(block);
+    setState(block, "loading");
+    const reply = await chrome.runtime
+      .sendMessage({ type: "dualtr:translate", texts: [item.source], title: document.title })
+      .catch(() => ({ error: { message: t("errDisconnected") } }));
+    if (wrappers.get(block) !== wrapper) return; // 그 사이에 번역을 껐거나 지웠다
+    if (reply?.ok && reply.translations.length === 1) {
+      cache.set(item.source, reply.translations[0]);
+      showTranslation(item, reply.translations[0]);
+    } else {
+      forgetBlock(block);
+      if (reply?.error?.code === "CANCELLED") return; // 탭의 번역이 오류로 멈추며 함께 버려졌다: 까닭은 이미 떠 있다
+      showToast(reply?.error?.message ?? t("errUnknown"), () => translateOne(element));
+    }
+  }
+
+  // 그 자리의 문단. 문단 사이의 빈 곳을 눌렀으면 글 전체가 든 상자가 잡히므로, 글자를 직접 담은 블록만 받는다.
+  function blockAt(element) {
+    const from = element.closest(".dualtr-wrapper")?.parentElement ?? element;
+    if (closestComposed(from, `${EXCLUDE}, ${OWN}`)) return null;
+    const displays = new Map();
+    const block = nearestBlock(from, displays);
+    if (!block) return null;
+    let found = false;
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement ?? shadowHost(node);
+      if (!HAS_LETTER.test(node.nodeValue) || parent.closest(`${EXCLUDE}, ${OWN}`)) continue;
+      if (nearestBlock(parent, displays) !== block) return null;
+      found = true;
+    }
+    return found ? block : null;
+  }
+
+  // 켜져 있을 때는 상태를 남겨 둔다: 지우면 바로 다시 번역된다.
+  function forgetBlock(block) {
+    removeWrapper(block);
+    if (active) return setState(block, "skipped");
+    block.removeAttribute(STATE);
+    tracked.delete(block);
+  }
+
   // ---------- 멈춤 / 다시 시도 ----------
 
   function pause(message) {
@@ -685,9 +754,10 @@
     }
   }
 
-  // ---------- 오류 안내 (맨 위 프레임에만 띄운다) ----------
+  // ---------- 오류 안내 (맨 위 프레임에만 띄운다. 문단 하나를 번역할 때는 그 프레임에) ----------
 
-  function showToast(message) {
+  // onRetry: '다시 시도'를 눌렀을 때 할 일. null 이면 단추가 없다.
+  function showToast(message, onRetry = retryAll) {
     removeToast();
     const toast = document.createElement("div");
     toast.className = "notranslate dualtr-toast";
@@ -703,8 +773,8 @@
     retry.className = "dualtr-retry";
     retry.textContent = t("retry");
     retry.addEventListener("click", () => {
-      resume();
-      chrome.runtime.sendMessage({ type: "dualtr:retry" }).catch(() => {}); // 다른 프레임에도 알린다
+      removeToast();
+      onRetry();
     });
 
     const close = document.createElement("button");
@@ -714,8 +784,13 @@
     close.setAttribute("aria-label", t("close"));
     close.addEventListener("click", removeToast);
 
-    toast.append(text, retry, close);
+    toast.append(text, ...(onRetry ? [retry] : []), close);
     document.body.appendChild(toast);
+  }
+
+  function retryAll() {
+    resume();
+    chrome.runtime.sendMessage({ type: "dualtr:retry" }).catch(() => {}); // 다른 프레임에도 알린다
   }
 
   function removeToast() {

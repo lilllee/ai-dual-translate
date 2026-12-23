@@ -36,6 +36,8 @@ Only paragraphs on screen are translated. It continues as you scroll. Menus, but
 
 Translations are remembered until you close the browser, so reloading a page or opening it again does not ask the model again. For a fresh translation: icon → **Translate again**.
 
+For a single paragraph, right-click on it → **Translate this paragraph**; translation for the tab stays off. Do it again on the same paragraph to remove the translation.
+
 For a site you read often, tick **Always translate …** in the popup and its pages are translated as soon as they open. The list can also be edited in the settings. If you turn translation off in a tab, it stays off while that tab is on the site.
 
 ## PDF summary and analysis
@@ -241,7 +243,7 @@ No build step, no npm dependencies.
 npm test               # unit. needs only node 22+
 npm run test:e2e:setup # real browser, fake model: first run, settings page, languages
 npm run test:e2e:pdf   # signed-in, local and blob PDF tabs, Korean text and empty pages
-npm run test:e2e:site  # real browser, fake model: always translate a site
+npm run test:e2e:site  # real browser, fake model: always translate a site, translate one paragraph
 npm run test:e2e:side  # real browser, fake model: reading in the side panel
 npm run test:e2e:notes # real browser, fake model: insights, saving to Obsidian (writes to a virtual folder)
 npm run test:e2e       # real browser + real model. needs config.local.json

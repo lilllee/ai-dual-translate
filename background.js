@@ -60,6 +60,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   // 페이지에서 오른쪽 클릭 → 이 글 요약 / 분석 / 인사이트. 링크 위에서는 그 링크의 글을 읽는다.
   chrome.contextMenus.removeAll(() => {
     const add = (id, title, contexts, more = {}) => chrome.contextMenus.create({ id, title, contexts, ...more });
+    add("dualtr-one", t("actOne"), ["page", "selection", "link"]);
     add("dualtr-summary", t("actSummary"), ["page", "selection"]);
     add("dualtr-analysis", t("actAnalysis"), ["page", "selection"]);
     add("dualtr-insight", t("actInsight"), ["page", "selection"]);
@@ -73,7 +74,8 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab?.id) return;
-  if (READ_MENUS[info.menuItemId]) readTab(tab, READ_MENUS[info.menuItemId]);
+  if (info.menuItemId === "dualtr-one") translateOne(tab.id, info.frameId ?? 0);
+  else if (READ_MENUS[info.menuItemId]) readTab(tab, READ_MENUS[info.menuItemId]);
   else if (info.menuItemId === "dualtr-ask") readTab(tab, "ask", String(info.selectionText ?? "").trim().slice(0, CONFIG.reader.maxQuoteChars));
   else if (LINK_MENUS[info.menuItemId]) readLink(info.linkUrl, LINK_MENUS[info.menuItemId], tab);
 });
@@ -164,6 +166,17 @@ async function toggleTab(tabId) {
   broadcast(tabId, { type: "dualtr:set", active });
   setBadge(tabId, { active, paused: false });
   return { available: true, active, paused: false };
+}
+
+// 우클릭한 문단 하나만 번역한다. 어느 문단인지는 그 프레임의 content script 가 기억하고 있다.
+async function translateOne(tabId, frameId) {
+  const ask = () => chrome.tabs.sendMessage(tabId, { type: "dualtr:one" }, { frameId });
+  try {
+    await ask();
+  } catch {
+    // content script 가 없던 탭: 넣어도 어디를 눌렀는지는 모르므로, 다시 눌러 달라는 안내가 뜬다
+    if (await inject(tabId)) await ask().catch(() => {});
+  }
 }
 
 // 이 탭에서 사용자가 번역을 끈 사이트. 그 사이트에 있는 동안은 다음 글에서도 저절로 켜지 않는다.

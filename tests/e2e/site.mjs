@@ -1,4 +1,4 @@
-// 이 사이트는 항상 번역: 고른 사이트의 글이 열자마자 번역되는지 실제 브라우저에서 검사한다.
+// 이 사이트는 항상 번역, 이 문단만 번역: 번역을 켜는 다른 두 길을 실제 브라우저에서 검사한다.
 // 사이트 둘은 같은 서버의 두 이름(127.0.0.1, localhost)이다. 모델은 가짜라서 config.local.json 이 없어도 돈다.
 //   npm run test:e2e:site
 import { createServer } from "node:http";
@@ -16,12 +16,26 @@ const page = (name) => `<!doctype html><html lang="en"><head><meta charset="utf-
 <p id="second">The second paragraph of page ${name} follows <a href="/more">a link to the details</a> and stops there.</p>
 </article></main></body></html>`;
 
+// 문단 하나만 번역할 때 쓰는 글
+const PARTS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Parts</title><style>#box { padding: 40px }</style></head><body>
+<div id="box"><p id="plain">Only this paragraph should be translated when it is picked.</p>
+<p id="rich">Another one with <a id="link" href="/more">a link inside</a> and <code>some code</code>.</p>
+<ul><li id="item">A list item that holds its own text.</li></ul></div>
+<pre id="code">const answer = 42;</pre><textarea id="field">Something being written</textarea><div id="host"></div>
+<iframe id="frame" src="/page-inner" width="600" height="300"></iframe>
+<script>document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = "<p id='deep'>A paragraph that lives inside a shadow root.</p>";</script></body></html>`;
+
+let broken = false; // 모델 서버가 오류를 낼 때
 const asked = []; // 번역해 달라고 온 문단
 const server = createServer((req, res) => {
   const name = req.url.match(/^\/page-(\w+)/)?.[1];
   if (name) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end(page(name));
+  }
+  if (req.url === "/parts") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(PARTS);
   }
   if (req.url !== "/v1/chat/completions") {
     res.writeHead(200, { "content-type": "application/json" });
@@ -30,6 +44,10 @@ const server = createServer((req, res) => {
   let raw = "";
   req.on("data", (chunk) => (raw += chunk));
   req.on("end", () => {
+    if (broken) {
+      res.writeHead(400, { "content-type": "application/json" });
+      return res.end('{"error":{"message":"broken on purpose"}}');
+    }
     const texts = JSON.parse(raw).messages.at(-1).content.replace(/^.*?:\n\n/, "").split("\n\n%%\n\n");
     asked.push(...texts);
     const content = texts.map((_, i) => `가짜 번역 ${i + 1}`).join("\n\n%%\n\n");
@@ -122,6 +140,67 @@ try {
   await options.eval(`(() => { document.querySelector('#auto-sites').value = '${there}/page-one\\n\\nen.wikipedia.org'; document.querySelector('#save').click(); })()`);
   await waitFor("저장", async () => (await sites()) !== "", 5000).catch(() => {});
   check("설정에서 주소를 붙여 넣어도 이름만 남는다", (await sites()) === "localhost,en.wikipedia.org" && (await options.eval("document.querySelector('#auto-sites').value")) === "localhost\nen.wikipedia.org", await sites());
+
+  // ---------- 문단 하나만 번역 ----------
+  const parts = await browser.openPage(here + "/parts");
+  await parts.front();
+  const start = asked.length;
+  // 우클릭하고 메뉴를 누른다. where: 누른 요소를 찾는 식, frameId: 그 프레임
+  const pick = async (where, { tab = parts, frameId = 0 } = {}) => {
+    await tab.eval(`(${where}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true })); 1`);
+    await browser.contextMenu("dualtr-one", here + "/parts", { frameId });
+  };
+  const by = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+  const shown = (where) => waitFor("문단 번역", () => parts.eval(`!!(${where}).querySelector(".dualtr-wrapper:not(.dualtr-loading)")?.textContent.includes("가짜 번역")`), 6000).then(() => true, () => false);
+  const count = () => parts.eval("document.querySelectorAll('.dualtr-wrapper').length");
+  const toast = () => parts.eval("document.querySelector('.dualtr-toast-message')?.textContent ?? ''");
+
+  await pick(by("#plain"));
+  check("우클릭한 문단만 번역된다", (await shown(by("#plain"))) && (await count()) === 1 && asked.length === start + 1, `${await count()} / ${asked.slice(start)}`);
+  check("번역은 켜지지 않는다", (await badge(await browser.tabIdOf(here + "/parts"))) === "");
+  await pick(by("#link"));
+  check("링크 위에서 눌러도 그 문단이 번역된다", (await shown(by("#rich"))) && asked.at(-1).includes("<t1>a link inside</t1>"), asked.at(-1));
+  await pick(by("#plain .dualtr-wrapper"));
+  await waitFor("지움", async () => (await count()) === 1, 3000).catch(() => {});
+  check("번역문 위에서 다시 누르면 지운다", (await count()) === 1 && (await parts.eval(`!${by("#plain")}.hasAttribute("data-dualtr-state")`)));
+  await pick(by("#plain"));
+  check("다시 붙일 때는 모델에게 다시 묻지 않는다", (await shown(by("#plain"))) && asked.length === start + 2, String(asked.length - start));
+  await pick(`${by("#host")}.shadowRoot.querySelector("#deep")`);
+  check("Shadow DOM 안의 문단도 된다", (await shown(`${by("#host")}.shadowRoot`)) && (await parts.eval(`getComputedStyle(${by("#host")}.shadowRoot.querySelector(".dualtr-wrapper")).display`)) === "block");
+  const frameId = await cdp.evaluate(worker, `(async () => { const [tab] = await chrome.tabs.query({ url: ${JSON.stringify(here + "/parts")} }); const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => location.pathname }); return frames.find((f) => f.result === "/page-inner").frameId; })()`);
+  const inner = `${by("#frame")}.contentDocument`;
+  await parts.eval(`${inner}.querySelector("#second").dispatchEvent(new (${by("#frame")}.contentWindow.MouseEvent)("contextmenu", { bubbles: true, composed: true })); 1`);
+  await browser.contextMenu("dualtr-one", here + "/parts", { frameId });
+  check("iframe 안의 문단도 된다", (await shown(`${inner}.querySelector("#second")`)) && (await parts.eval(`${inner}.querySelectorAll(".dualtr-wrapper").length`)) === 1);
+
+  const sent = asked.length;
+  for (const where of ["#box", "#code", "#field"]) {
+    await parts.eval("document.querySelector('.dualtr-toast')?.remove(); 1");
+    await pick(by(where));
+    await waitFor("안내", async () => (await toast()) !== "", 3000).catch(() => {});
+    check(`${where}: 문단이 아니면 안내만 한다`, /문단을 찾지 못했습니다/.test(await toast()) && asked.length === sent && (await parts.eval("!document.querySelector('.dualtr-retry')")), await toast());
+  }
+  await parts.eval("document.querySelector('.dualtr-toast')?.remove(); 1");
+
+  broken = true;
+  await pick(by("#item"));
+  await waitFor("오류", async () => (await toast()) !== "", 8000).catch(() => {});
+  check("실패하면 까닭을 알리고 빈 줄을 남기지 않는다", /broken on purpose|HTTP 400/.test(await toast()) && (await parts.eval(`!${by("#item")}.querySelector(".dualtr-wrapper")`)), await toast());
+  broken = false;
+  await parts.eval("document.querySelector('.dualtr-retry').click(); 1");
+  check("다시 시도하면 그 문단이 번역된다", (await shown(by("#item"))) && (await toast()) === "");
+
+  // 켜고 끄는 것과 함께
+  await browser.clickAction(here + "/parts");
+  await waitFor("켬", async () => (await badge(await browser.tabIdOf(here + "/parts"))) === "ON", 5000).catch(() => {});
+  await sleep(1200);
+  check("켜도 이미 번역한 문단에 번역문이 둘 붙지 않는다", (await parts.eval(`${by("#plain")}.querySelectorAll(".dualtr-wrapper").length`)) === 1);
+  await pick(by("#plain"));
+  await sleep(800);
+  check("켜져 있을 때 지운 문단은 다시 번역되지 않는다", (await parts.eval(`${by("#plain")}.querySelectorAll(".dualtr-wrapper").length`)) === 0);
+  await browser.clickAction(here + "/parts");
+  await waitFor("끔", async () => (await count()) === 0, 5000).catch(() => {});
+  check("끄면 하나씩 번역한 것도 모두 사라진다", (await count()) === 0 && (await parts.eval("!document.querySelector('[data-dualtr-state]')")), String(await count()));
 } catch (err) {
   console.error("중단:", err);
   failures.push("중단");
