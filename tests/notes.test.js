@@ -353,6 +353,23 @@ test("답이 든 노트의 번호: 나온 순서대로 한 번씩, 없는 번호
   assert.deepEqual(citedNumbers("그렇다 [3]. 또 [1, 3] 그리고 [9], [0], [링크](x)", 4), [3, 1]);
   assert.deepEqual(citedNumbers(null, 4), []);
 });
+test("다시 남기기: 이번에 만들지 않은 종류의 정리는 그대로 두고, 만든 종류만 바꾼다", () => {
+  const first = again("", { insight: "## 한 줄\n요점.\n\n## 인사이트\n- 하나" });
+  const both = again(first, { insight: "## 한 줄 요약\n줄인 것.\n\n## 알아둘 점\n- 조심" });
+  assert.ok(both.includes("---\n## 한 줄 요약\n줄인 것.\n\n## 알아둘 점\n- 조심\n\n## 한 줄\n요점.\n\n## 인사이트\n- 하나\n\n## 원문"), both);
+  const again2 = again(both, { insight: "## 한 줄 요약\n다시 줄인 것." });
+  assert.ok(again2.includes("---\n## 한 줄 요약\n다시 줄인 것.\n\n## 한 줄\n요점.\n\n## 인사이트\n- 하나\n\n## 원문"), again2);
+});
+test("다시 남기기: 분석의 소제목과 이름이 같아도 직접 만든 절은 지우지 않는다", () => {
+  const analysis = (claim) => `## 핵심 주장\n${claim}\n\n## 정리\n모델의 정리`;
+  const own = "## 정리\n\n내가 쓴 정리";
+  const first = again("", {}).replace("\n## 원문", `\n${own}\n\n## 원문`);
+  const second = again(first, { insight: analysis("하나") });
+  assert.ok(second.includes("모델의 정리") && second.includes(own), second);
+  const third = again(second, { insight: analysis("둘") });
+  assert.ok(third.includes("둘") && !third.includes("## 핵심 주장\n하나") && third.includes(own), third);
+  assert.equal(third.split("모델의 정리").length, 2, third);
+});
 test("다시 남기기: 우리가 채우는 속성을 사용자가 고쳤으면 그대로 두고, 비워 뒀거나 없으면 채운다", () => {
   const source = "https://blog.example.com/focus";
   const first = again("", { source });

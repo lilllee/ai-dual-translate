@@ -65,7 +65,7 @@ If a shortcut does nothing, set it at `chrome://extensions/shortcuts`. Insights 
 
 ## Save to Obsidian
 
-So that an article you read leaves something on your side. **Save to Obsidian**, under the insights, writes one note into your vault.
+So that an article you read leaves something on your side. **Save to Obsidian**, under a summary, an analysis or the insights, writes one note into your vault. Every answer made for the page goes in (insights, summary, analysis, in that order). Saving the page again keeps the kinds you did not make this time.
 
 ```
 ---

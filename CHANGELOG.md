@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.18.0 — 2026-12-23
+
+- **Save from any tab**: a summary or an analysis can be saved to Obsidian too, not only the insights. Every answer made for the page goes into the note (insights, summary, analysis). Saving again replaces only the kinds you made this time, and a section of your own is kept even if it has the same name as one of ours.
+
 ## 0.17.1 — 2026-12-23
 
 - **The title of a link post no longer ends with the site's name** ("… | Board"). It is taken from the link to the original, in the panel, the file name and the note.

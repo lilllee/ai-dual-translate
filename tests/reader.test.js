@@ -33,6 +33,15 @@ test("한국어로 답할 때는 소제목을 한국어로 정해 준다 (모델
   assert.doesNotMatch(summary.content + analysis.content, /\{\{/); // 채우지 않은 자리가 없다
 });
 
+test("요약·분석·인사이트의 소제목은 노트가 아는 이름과 같다 (덮어쓸 때 옛 정리를 알아본다)", () => {
+  for (const language of ["Korean", "English"]) {
+    for (const mode of ["summary", "analysis", "insight"]) {
+      const task = buildReadMessages({ mode, article: { title: "t", text: "x" }, thread: [] }, language)[1].content;
+      for (const [, title] of task.matchAll(/^## (.+)$/gm)) assert.ok(globalThis.__dualtrNotes.noteLabels(language)[mode].includes(title), `${language} ${mode} ${title}`);
+    }
+  }
+});
+
 test("다른 언어로 답할 때는 소제목을 그 언어로 옮기라고 한다", () => {
   const [, summary] = buildReadMessages({ mode: "summary", article: ARTICLE, thread: [] }, "Japanese");
   assert.match(summary.content, /## One-line summary/);

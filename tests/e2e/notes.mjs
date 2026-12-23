@@ -185,7 +185,8 @@ try {
   check("답이 다 오기 전에는 단추 줄이 없고, 다 오면 생긴다", early === false && (await rb.q("!!root.querySelector('.savebar')")) === true, `쓰는 중: ${early}`);
   await rb.click("[data-mode=summary]");
   await waitFor("요약", async () => ((await rb.headings()) || []).includes("한 줄 요약"), 15000).catch(() => {});
-  check("요약 탭에는 단추 줄이 없다", (await rb.q("!!root.querySelector('.savebar')")) === false);
+  await waitFor("요약의 단추 줄", () => rb.q("!!root.querySelector('.savebar')"), 5000).catch(() => {});
+  check("요약 탭에도 단추 줄이 있다", (await rb.q("!!root.querySelector('.savebar')")) === true);
   await rb.click("[data-mode=insight]");
   check("인사이트 탭으로 돌아오면 다시 있다", (await rb.q("!!root.querySelector('.savebar')")) === true);
 
@@ -317,11 +318,15 @@ try {
   await step("     소개 글 남기기", board);
   const rt = await openInsight(board, urlT);
   nextKeywords = "IDE";
+  await rt.click("[data-mode=summary]");
+  await rt.done();
+  await waitFor("요약의 단추 줄", () => rt.q("!!root.querySelector('.savebar')"), 5000).catch(() => {});
   await rt.click(".save");
   await waitState(rt, "남겼습니다");
   const fileT = (await vault.list(FOLDER)).find((name) => name.includes("편집기"));
   const noteT = fileT ? await vault.read(FOLDER, fileT) : "";
   check("소개 글의 노트에 원래 글의 주소가 있다 (꼬리표는 뗀다)", noteT.startsWith(`---\ntitle: "기존 편집기는 사라지고 있다"\nurl: "${urlT}"\nsource: "https://editor.example.com/blog/focus"\nsaved: ${today}\n`) && !noteT.includes("REPLYMARK"), noteT.slice(0, 200));
+  check("요약 탭에서 남기면 받아 둔 인사이트와 요약이 함께 들어간다", noteT.includes("---\n## 한 줄\n") && noteT.includes("\n\n## 한 줄 요약\n\n가짜 요약.\n\n") && noteT.split("## 원문").length === 2, noteT.slice(0, 700));
   await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
   await board.close();
 

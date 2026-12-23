@@ -113,7 +113,7 @@
       originDone: "Read together with this page.",
       originFailed: "Could not read the original. Open it from the link.",
 
-      // 인사이트 아래: Obsidian 에 남기기, 공유용 복사
+      // 첫 답 아래: Obsidian 에 남기기, 공유용 복사
       noteSave: "Save to Obsidian",
       noteSaving: "Saving…",
       noteSaved: "Saved: {file}",

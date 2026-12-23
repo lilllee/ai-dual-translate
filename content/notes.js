@@ -61,11 +61,13 @@
   // ---------- 노트 본문 ----------
 
   // 노트 안의 고정 문구. 화면 문구(i18n.js)가 아니라 노트의 내용이라, 번역할 언어를 따른다: 한국어면 한국어, 그 밖에는 영어.
-  // insight: 인사이트의 답이 써 온 소제목 (lib/prompts.js). 옛 버전의 이름도 둔다: 그때 남긴 노트를 덮어쓸 때 옛 정리가 남지 않게.
+  // insight, summary, analysis: 그 답이 써 온 소제목 (lib/prompts.js). 옛 버전의 이름도 둔다: 그때 남긴 노트를 덮어쓸 때 옛 정리가 남지 않게.
   const NOTE_LABELS = {
-    English: { keywords: "Keywords", memo: "My note", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"] },
-    Korean: { keywords: "키워드", memo: "내 메모", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"] },
+    English: { keywords: "Keywords", memo: "My note", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"], summary: ["One-line summary", "Key points", "Worth knowing"], analysis: ["Main claim", "How it is supported", "Strengths", "Weak points and gaps", "Takeaway"] },
+    Korean: { keywords: "키워드", memo: "내 메모", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"], summary: ["한 줄 요약", "핵심 내용", "알아둘 점"], analysis: ["핵심 주장", "근거", "강점", "약점과 빈틈", "정리"] },
   };
+  // 요약과 분석의 첫 소제목: 옛 노트에 이것이 있으면 그 답을 남긴 적이 있는 노트다.
+  const NOTE_FIRST = Object.fromEntries(["summary", "analysis"].map((kind) => [kind, Object.values(NOTE_LABELS).map((labels) => labels[kind][0])]));
   const noteLabels = (languageName) => NOTE_LABELS[languageName] ?? NOTE_LABELS.English;
   const KEYWORD_WORD = `keywords?|${NOTE_LABELS.Korean.keywords}`;
   // 처음 형식의 노트: 본문 첫 줄이 "키워드: [[a]], [[b]]" 였다 (지금은 머리말의 tags 에 쓴다)
@@ -410,8 +412,16 @@
       .filter(Boolean)
       .join("\n\n");
 
-    const ours = new Set([...labelsOf("insight"), ...labelsOf("memo"), ...labelsOf("related"), ...fresh.map((section) => section.title)]);
-    kept.sections = mine.slice(1).filter((section) => !ours.has(section.title)).map(wholeOf);
+    // 이번에 새로 만든 종류의 옛 절은 새것으로 바꾼다. 만들지 않은 종류(요약만 남기는데 옛 노트에는 인사이트가 있다)는 그대로 둔다.
+    const made = new Set(fresh.map((section) => section.title));
+    // "정리"나 "근거"는 직접 만든 절의 이름이기도 하다: 요약과 분석은 그 첫 절이 옛 노트에 있을 때만, 이름마다 첫 번째 것만 우리 것으로 본다.
+    const kinds = { insight: labelsOf("insight"), summary: labelsOf("summary"), analysis: labelsOf("analysis") };
+    const known = new Set(Object.values(kinds).flat());
+    const wasSaved = (kind) => kind === "insight" || mine.some((section) => NOTE_FIRST[kind].includes(section.title));
+    const replaced = Object.keys(kinds).filter((kind) => kinds[kind].some((title) => made.has(title)) && wasSaved(kind)).flatMap((kind) => kinds[kind]);
+    const once = new Set(replaced); // 한 번씩만 바꿀 이름
+    const always = new Set([...labelsOf("memo"), ...labelsOf("related"), ...[...made].filter((title) => !known.has(title))]);
+    kept.sections = mine.slice(1).filter((section) => !always.has(section.title) && !once.delete(section.title)).map(wholeOf);
     kept.links = mine
       .filter((section) => labelsOf("related").includes(section.title))
       .flatMap((section) => bodyOf(section).split("\n"))

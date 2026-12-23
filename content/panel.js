@@ -360,6 +360,11 @@
       // 모델이 지어낸 문장이 원문의 말처럼 화면과 노트에 남으면 안 된다. 다 온 뒤에 한 번만 한다 (쓰는 중에는 문장이 아직 덜 왔다).
       // 오류로 끊긴 답도 가린다: 온 데까지는 화면에 남고 복사할 수 있다.
       if (target === "insight" && thread[0] === entry && entry.content && article?.text) entry.content = keepRealQuotes(entry.content, article.text);
+      // 새로 받은 정리는 아직 노트에 없다: "남겼습니다"를 그대로 두면 이것까지 남은 줄 안다.
+      if (state === "done" && thread[0] === entry && !asks(target) && note.state !== "saving") {
+        note = { state: "idle" };
+        drawSaveBar();
+      }
       // 다 쓴 글로 한 번 더 바꾼 뒤에 그린다 (쓰는 중에는 닫히지 않은 강조를 닫아서 보여 줬다).
       const redraw = () => target === mode && draw();
       if (entry.content) renderEntry(entry).then(redraw);
@@ -448,7 +453,7 @@
       focusPanel();
       return;
     }
-    if (mode === "insight") note = { state: "idle" }; // 새 답은 아직 남기지 않았다
+    note = { state: "idle" }; // 새 답은 아직 남기지 않았다
     if (article) generate(mode, { fresh: true });
   }
 
@@ -509,13 +514,16 @@
     }
   }
 
-  // ---------- 남기기 · 공유용 복사 (인사이트 탭) ----------
+  // ---------- 남기기 · 공유용 복사 (요약 · 분석 · 인사이트 탭) ----------
 
-  // 단추 줄은 인사이트의 첫 답이 다 온 뒤에만 붙는다. 남기는 것도 그 첫 답이다 (이어 묻고 답한 것은 남기지 않는다).
-  function insightAnswer() {
-    const first = threads.insight[0];
+  // 단추 줄은 그 탭의 첫 답이 다 온 뒤에만 붙는다.
+  function firstAnswer(key) {
+    const first = threads[key][0];
     return first?.role === "assistant" && first.state === "done" && first.content ? first.content : null;
   }
+
+  // 노트에 남길 정리: 지금까지 받아 둔 첫 답을 모두. 나중에 다시 볼 것(인사이트)을 앞에 둔다.
+  const answersToSave = () => ["insight", "summary", "analysis"].map(firstAnswer).filter(Boolean).join("\n\n");
 
   function saveBar() {
     const save = el("button", { type: "button", class: "save primary", text: t("noteSave") });
@@ -606,7 +614,7 @@
   }
 
   function drawSaveBar() {
-    if (mode !== "insight") return;
+    if (asks(mode)) return;
     const typing = memoCursor();
     ui?.thread.querySelector(".savebar")?.replaceWith(saveBar());
     restoreMemoCursor(typing);
@@ -626,7 +634,7 @@
   }
 
   async function saveNote(overwrite) {
-    const insight = insightAnswer();
+    const insight = answersToSave();
     if (note.state === "saving" || !insight || !article) return;
     const mine = (note = { state: "saving" });
     drawSaveBar();
@@ -645,7 +653,7 @@
 
   // 팀즈·카톡에 붙여 넣을 글: 제목, (내 메모), 한 줄, 주소.
   async function copyShare(button) {
-    const insight = insightAnswer();
+    const insight = firstAnswer(mode);
     if (!insight || !article) return;
     await copyText(shareText({ title: article.title, url: article.pageUrl, insight, memo }));
     button.textContent = t("copied");
@@ -735,7 +743,7 @@
       if (mode === "ask" && threads.ask.length === 0) ui.thread.append(el("p", { class: "hint", text: t("askHint") }));
       threads[mode].forEach((entry, index) => {
         ui.thread.append(entryNode(entry));
-        if (index === 0 && mode === "insight" && article.pageUrl && insightAnswer()) ui.thread.append(saveBar());
+        if (index === 0 && !asks(mode) && article.pageUrl && firstAnswer(mode)) ui.thread.append(saveBar());
       });
     }
     restoreMemoCursor(typing);
