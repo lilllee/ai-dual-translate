@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeDir } from "./fake-dir.js";
-import { saveArticleNote, scanNotes, writeFile } from "../lib/vault.js";
+import { readNotes, saveArticleNote, scanNotes, writeFile } from "../lib/vault.js";
 
 // 폴더에 노트 쓰기 (lib/vault.js). 진짜 폴더 대신 메모리 안의 가짜 폴더(tests/fake-dir.js)를 쓴다.
 
@@ -106,6 +106,16 @@ test("같은 이름의 남의 파일은 덮지 않는다", async () => {
 test("폴더에 섞인 것(머리말 없는 노트, 하위 폴더, 읽지 못하는 파일)은 건너뛴다", async () => {
   const inner = fakeDir({ "남.md": "# 남", "하위": fakeDir({ "c.md": ours("https://e.com/9", ["숨음"]) }), "깨짐.md": "x", "a.md": ours("https://e.com/1", ["LLM"]) }, { unreadable: ["깨짐.md"] });
   assert.deepEqual(await scanNotes(inner), [{ name: "a.md", url: "https://e.com/1", keywords: ["LLM"] }]);
+});
+test("물을 때 노트 읽기: 최근 것부터 한도까지 담고, 우리 노트가 아닌 것과 하위 폴더는 읽지 않는다", async () => {
+  const note = (n, body) => `---\nurl: "https://e.com/${n}"\nsaved: 2026-12-0${n}\n---\n${body}\n\n## 원문\n\n긴 원문\n`;
+  const inner = fakeDir({ "남.md": "# 남", "하위": fakeDir({ "c.md": note(9, "숨음") }), "깨짐.md": "x", "1.md": note(1, "하나"), "3.md": note(3, "셋"), "2.md": note(2, "둘") }, { unreadable: ["깨짐.md"] });
+  const root = fakeDir({ "읽은 글": inner });
+  const all = await readNotes({ root, folder: "읽은 글", maxChars: 1000 });
+  assert.deepEqual([all.total, all.notes.map((n) => n.text)], [3, ["셋", "둘", "하나"]]);
+  const some = await readNotes({ root, folder: "읽은 글", maxChars: 5 }); // 제목 한 글자 + 본문
+  assert.deepEqual([some.total, some.notes.map((n) => n.text)], [3, ["셋", "둘"]]);
+  assert.deepEqual(await readNotes({ root: fakeDir(), folder: "읽은 글", maxChars: 1000 }), { notes: [], total: 0 });
 });
 test("키워드를 못 받아도 노트는 저장한다", async () => {
   for (const askKeywords of [async () => { throw new Error("서버 꺼짐"); }, async () => "I cannot help with that request, the note seems to be empty."]) {

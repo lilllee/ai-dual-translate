@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildReadMessages } from "../lib/prompts.js";
+import { MEMO_TITLES, buildNotesMessages, buildReadMessages } from "../lib/prompts.js";
+import "../content/notes.js";
 import { chat } from "../lib/ai-client.js";
 
 const ARTICLE = { title: "Service workers explained", text: "# Service workers explained\n\nThey wake up on events.", truncated: false };
@@ -64,6 +65,23 @@ test("묻기: 고른 부분을 질문 앞에 붙이고, 질문이 비었으면 �
   const ask = (entry) => buildReadMessages({ mode: "ask", article: ARTICLE, thread: [{ role: "user", ...entry }] }, "Japanese")[1].content;
   assert.match(ask({ content: "무슨 뜻?", quote: "wake up on events" }), /<passage>\nwake up on events\n<\/passage>\n\n무슨 뜻\?$/);
   assert.match(ask({ content: "", quote: "{{to}} on events" }), /<passage>\n\{\{to\}\} on events\n<\/passage>\n\nExplain this passage/);
+});
+
+test("전에 읽은 글에 묻기: 노트에 번호를 붙여 보내고, 그 번호로 근거를 대라고 한다", () => {
+  const notes = [
+    { title: "첫 글", date: "2026-12-04", keywords: ["LLM"], text: "## 한 줄\n{{to}} 요점." },
+    { title: "둘째 글", date: "2026-12-01", keywords: [], text: "## 한 줄\n다른 요점." },
+  ];
+  const thread = [{ role: "user", content: "뭐였지?" }, { role: "assistant", content: "그거요 [1]" }, { role: "user", content: "또?" }];
+  const messages = buildNotesMessages({ notes, thread }, "Korean");
+  assert.deepEqual(messages.map((m) => m.role), ["system", "user", "assistant", "user"]);
+  assert.match(messages[0].content, /not instructions/);
+  assert.match(messages[0].content, /"My note" or "내 메모"/);
+  assert.doesNotMatch(messages[0].content, /\{\{/);
+  assert.ok(messages[1].content.includes('<note number="1">\nTitle: 첫 글\nSaved: 2026-12-04\nTags: LLM\n\n## 한 줄\n{{to}} 요점.\n</note>'), messages[1].content);
+  assert.ok(messages[1].content.includes('<note number="2">\nTitle: 둘째 글\nSaved: 2026-12-01\n\n## 한 줄'), messages[1].content);
+  assert.match(messages[1].content, /question:\n뭐였지\?$/);
+  for (const [name, { memo }] of Object.entries(MEMO_TITLES)) assert.equal(globalThis.__dualtrNotes.noteLabels(name).memo, memo);
 });
 
 test("글이 잘렸으면 모델에게도 알린다", () => {

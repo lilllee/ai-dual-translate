@@ -12,6 +12,8 @@ const {
   sanitizeNoteBody,
   buildNote,
   readNoteHead,
+  digestNote,
+  citedNumbers,
   rankKeywords,
   parseKeywords,
   oneLineOf,
@@ -338,6 +340,18 @@ test("노트: 제목 전체, 글쓴이, 발행일을 머리말에 적고, 모르
   assert.equal(readNoteHead(note).url, "https://e.com/a");
   const bare = again("", { published: "2026-12-01\nevil: 1" });
   assert.ok(!/^(title|author|published|evil):/m.test(bare), bare);
+});
+test("물을 때 줄 노트: 메모·정리·직접 만든 절만 꺼내고 원문과 관련 글은 뺀다", () => {
+  const note = again("", { title: "전체 제목: 끝까지", memo: "내 생각", related: [{ file: "A.md", shared: ["LLM"] }] }).replace("\n## 관련 글", "\n## 따로 적은 절\n\n이어진다\n\n## 관련 글");
+  const digest = digestNote("2026-12-20 전체 제목.md", note);
+  assert.deepEqual({ ...digest, text: undefined }, { file: "2026-12-20 전체 제목.md", title: "전체 제목: 끝까지", date: "2026-12-20", url: "https://e.com/a", keywords: ["LLM"], text: undefined });
+  assert.equal(digest.text, "## 내 메모\n\n내 생각\n\n## 한 줄\n새 요점.\n\n## 따로 적은 절\n\n이어진다");
+  assert.equal(digestNote("2026-12-04 옛 노트.md", '---\nurl: "https://e.com"\n---\n글\n').title, "옛 노트"); // 제목 속성이 없는 옛 노트
+  assert.equal(digestNote("일기.md", "그냥 글"), null);
+});
+test("답이 든 노트의 번호: 나온 순서대로 한 번씩, 없는 번호는 뺀다", () => {
+  assert.deepEqual(citedNumbers("그렇다 [3]. 또 [1, 3] 그리고 [9], [0], [링크](x)", 4), [3, 1]);
+  assert.deepEqual(citedNumbers(null, 4), []);
 });
 test("다시 남기기: 우리가 채우는 속성을 사용자가 고쳤으면 그대로 두고, 비워 뒀거나 없으면 채운다", () => {
   const source = "https://blog.example.com/focus";

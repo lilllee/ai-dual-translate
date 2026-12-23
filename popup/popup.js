@@ -68,7 +68,7 @@ redoButton.addEventListener("click", () => {
 });
 
 // 지금 보는 글의 요약·분석·인사이트: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
-for (const mode of ["summary", "analysis", "insight"]) {
+for (const mode of ["summary", "analysis", "insight", "notes"]) {
   document.querySelector(`#${mode}`).addEventListener("click", async () => {
     const opened = pdf ? await openPdfReader(tabId, mode, pdf) : await chrome.runtime.sendMessage({ type: "dualtr:openReader", tabId, mode });
     if (opened) window.close();

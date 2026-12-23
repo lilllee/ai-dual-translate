@@ -7,8 +7,8 @@ import { currentPdfUrl, openPdfReader, pdfRequestKey } from "./lib/pdf-tab.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { renderMarkdown } from "./lib/render.js";
-import { buildKeywordMessages, buildReadMessages } from "./lib/prompts.js";
-import { getVaultHandle, permissionOf, saveArticleNote } from "./lib/vault.js";
+import { buildKeywordMessages, buildNotesMessages, buildReadMessages } from "./lib/prompts.js";
+import { getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
 import { batchFor, loadSettings, resolveReadService, resolveService, targetLanguageOf } from "./lib/settings.js";
 import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
@@ -210,7 +210,8 @@ chrome.runtime.onConnect.addListener((port) => {
           return;
         }
       }
-      const content = await chat(buildReadMessages(request, language.name), service, {
+      const messages = request.mode === "notes" ? await messagesFromNotes(request, settings, language, post) : buildReadMessages(request, language.name);
+      const content = await chat(messages, service, {
         signal: controller.signal,
         onDelta: (text) => post({ type: "delta", text }),
       });
@@ -225,6 +226,18 @@ chrome.runtime.onConnect.addListener((port) => {
     }
   });
 });
+
+// 전에 읽은 글에 묻기: 물을 때마다 폴더의 노트를 새로 읽는다. 어떤 노트를 읽었는지 패널에 먼저 알려 준다 (답이 든 번호를 글로 잇는다).
+async function messagesFromNotes({ thread }, settings, language, post) {
+  const fail = (code, message) => Object.assign(new Error(message), { code });
+  const root = await getVaultHandle();
+  if (!root) throw fail("NO_FOLDER", t("noteNoFolder"));
+  if ((await permissionOf(root)) !== "granted") throw fail("NEEDS_PERMISSION", t("noteNeedsPermission"));
+  const { notes, total } = await readNotes({ root, folder: settings.notesFolder, maxChars: CONFIG.reader.maxChars });
+  if (notes.length === 0) throw fail("NO_NOTES", t("notesEmpty"));
+  post({ type: "notes", notes: notes.map(({ title, date, url }) => ({ title, date, url })), total });
+  return buildNotesMessages({ notes, thread }, language.name);
+}
 
 // 팝업에서 고른 번역 모델(서버·모델), 설정 화면에서 고른 언어로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
 // 기억하고 있는 문단은 서버에 다시 묻지 않는다 (새로고침, 같은 글을 다시 열 때).

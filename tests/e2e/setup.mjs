@@ -279,7 +279,7 @@ try {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, page.session);
     check("Enter로 분석 탭을 선택한다", (await selectedTab()) === "analysis");
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "End" }, page.session);
-    check("End 키로 인사이트 탭에 포커스를 옮긴다", (await focusedTab()) === "insight");
+    check("End 키로 마지막 탭(묻기)에 포커스를 옮긴다", (await focusedTab()) === "ask");
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Home" }, page.session);
     check("Home 키로 요약 탭에 포커스를 옮긴다", (await focusedTab()) === "summary");
   }

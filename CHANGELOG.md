@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.16.0 — 2026-12-23
+
+- **Ask your saved notes**: the Ask tab can answer from the notes in your Obsidian subfolder instead of the current page, and links the articles it used. Also in the popup. It sends your own lines, the insights and the sections you added, not the article text, and only when you ask.
+
 ## 0.15.0 — 2026-12-23
 
 - **Notes record the full title, author and publication date** (`title`, `author`, `published`). The title was only in the file name, cut at 80 characters. Author and date are written only when the page states them.

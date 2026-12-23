@@ -456,6 +456,31 @@
     return items.map((item) => yamlString(item.trim()));
   }
 
+  // 노트에서 모델에게 줄 부분만 꺼낸다: 내 메모, 정리, 직접 만든 절. 원문과 관련 글 목록은 뺀다 (길고, 답의 근거는 정리에 있다).
+  // 확장이 만든 노트가 아니면 null.
+  function digestNote(name, text) {
+    const head = readNoteHead(text);
+    if (!head) return null;
+    const lines = String(text).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
+    const end = lines.findIndex((line, i) => i > 0 && line.trimEnd() === "---");
+    const field = (key) => yamlString(lines.slice(1, end).find((line) => line.toLowerCase().startsWith(`${key}:`))?.slice(key.length + 1).trim() ?? "");
+    const sections = splitSections(lines.slice(end + 1).join("\n"));
+    const at = sections.findIndex((section) => labelsOf("original").includes(section.title));
+    const body = (at < 0 ? sections : sections.slice(0, at))
+      .filter((section) => !labelsOf("related").includes(section.title))
+      .map((section) => section.lines.join("\n").trim())
+      .filter(Boolean)
+      .join("\n\n");
+    const dated = /^(\d{4}-\d{2}-\d{2}) (.+)$/.exec(stemOf(name));
+    return { file: name, title: field("title") || (dated ? dated[2] : stemOf(name)), date: field("saved") || (dated ? dated[1] : ""), url: head.url, keywords: head.keywords, text: body };
+  }
+
+  // 답이 근거로 든 노트의 번호: "[3]", "[1, 4]". 나온 순서대로 한 번씩.
+  function citedNumbers(answer, count) {
+    const numbers = [...String(answer ?? "").matchAll(/\[(\d{1,4}(?:\s*,\s*\d{1,4})*)\]/g)].flatMap((match) => match[1].split(",").map(Number));
+    return [...new Set(numbers)].filter((n) => n >= 1 && n <= count);
+  }
+
   // 노트의 앞부분에서 주소와 키워드(태그)를 읽는다. 확장이 만든 노트가 아니면 null.
   function readNoteHead(head) {
     const lines = String(head ?? "")
@@ -806,6 +831,8 @@
     sanitizeNoteBody,
     buildNote,
     readNoteHead,
+    digestNote,
+    citedNumbers,
     noteKey,
     rankKeywords,
     cleanKeyword,

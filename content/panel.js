@@ -6,9 +6,13 @@
   globalThis.__dualtrPanelLoaded = true;
 
   const { t } = globalThis.__dualtrI18n;
-  const { shareText, keepRealQuotes } = globalThis.__dualtrNotes;
+  const { shareText, keepRealQuotes, citedNumbers } = globalThis.__dualtrNotes;
   const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis"), insight: t("tabInsight"), ask: t("tabAsk") };
-  const perMode = (make) => Object.fromEntries(Object.keys(MODES).map((key) => [key, make()]));
+  // "notes"(전에 읽은 글에 묻기)는 묻기 탭 안에 있는 또 하나의 대화다: 탭은 넷, 대화는 다섯.
+  const KEYS = [...Object.keys(MODES), "notes"];
+  const tabOf = (key) => (key === "notes" ? "ask" : key);
+  const asks = (key) => tabOf(key) === "ask"; // 질문을 기다리는 대화 (저절로 만들지 않는다)
+  const perMode = (make) => Object.fromEntries(KEYS.map((key) => [key, make()]));
 
   let config = null;
   let host = null; // 페이지에 붙인 요소 (그 안의 shadow root 에 패널이 있다)
@@ -25,6 +29,7 @@
   let note = { state: "idle" };
   let memo = ""; // 이 글에 붙이는 내 메모 (남길 때 노트 맨 앞에 들어간다)
   const MEMO_MAX = 1000;
+  let askScope = "ask"; // 묻기 탭에서 마지막으로 고른 쪽 ("ask" 이 글 | "notes" 전에 읽은 글)
   let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
   const pdfView = location.origin + location.pathname === chrome.runtime.getURL("pdf/reader.html");
@@ -37,7 +42,7 @@
         article = found;
         build();
         quote = selected;
-        await select(nextMode in MODES ? nextMode : "summary");
+        await select(KEYS.includes(nextMode) ? nextMode : "summary");
         focusPanel();
       },
       reset() {
@@ -49,7 +54,7 @@
   } else {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message?.type !== "dualtr:read") return;
-      open(message.mode in MODES ? message.mode : "summary", message.quote);
+      open(KEYS.includes(message.mode) ? message.mode : "summary", message.quote);
       sendResponse({ ok: true });
     });
   }
@@ -74,7 +79,7 @@
   // 묻기 탭이면 바로 질문을 쓸 수 있게 질문 칸에 초점을 둔다. 본문을 읽는 동안에는 칸이 막혀 있어 패널에 둔다 (다 읽으면 select 가 옮긴다).
   function focusPanel() {
     if (!ui) return;
-    (mode === "ask" && !ui.question.disabled ? ui.question : ui.panel).focus({ preventScroll: true });
+    (asks(mode) && !ui.question.disabled ? ui.question : ui.panel).focus({ preventScroll: true });
   }
 
   function close() {
@@ -88,9 +93,10 @@
   }
 
   function forget() {
-    for (const key of Object.keys(ports)) stop(key);
+    // 전에 읽은 글에 묻던 대화는 이 페이지의 글과 상관없으므로 둔다.
+    for (const key of KEYS) if (key !== "notes") stop(key);
     article = reading = null;
-    threads = perMode(() => []);
+    threads = { ...perMode(() => []), notes: threads.notes };
     note = { state: "idle" };
     memo = "";
     quote = "";
@@ -145,11 +151,23 @@
       ui.tabs[key] = el("button", {
         type: "button", role: "tab", id: `reader-${key}`, "data-mode": key, "aria-controls": ui.thread.id, text: label,
       });
-      ui.tabs[key].addEventListener("click", () => select(key));
+      ui.tabs[key].addEventListener("click", () => select(key === "ask" ? askScope : key));
       tabs.append(ui.tabs[key]);
     }
     const closeButton = el("button", { type: "button", class: "close", "aria-label": t("close"), title: t("closeEsc"), text: "✕" });
     closeButton.addEventListener("click", dismiss);
+
+    // 묻기 탭에서 무엇에 물을지: 이 글 | 전에 읽은 글
+    ui.scopes = {};
+    ui.scope = el("div", { class: "scope", role: "group", "aria-label": t("scopeLabel"), hidden: "" });
+    for (const [key, label] of [["ask", t("scopePage")], ["notes", t("scopeNotes")]]) {
+      ui.scopes[key] = el("button", { type: "button", "data-scope": key, text: label });
+      ui.scopes[key].addEventListener("click", () => {
+        select(key);
+        focusPanel();
+      });
+      ui.scope.append(ui.scopes[key]);
+    }
 
     ui.quoteText = el("span", { class: "quotetext" });
     const dropQuote = el("button", { type: "button", class: "quotedrop", "aria-label": t("askQuoteRemove"), title: t("askQuoteRemove"), text: "✕" });
@@ -183,7 +201,7 @@
       { class: "panel", tabindex: "-1", "aria-label": t("panelLabel") },
       el("header", {}, tabs, ui.model, closeButton),
       ui.scroll,
-      el("footer", {}, ui.quote, form, el("div", { class: "tools" }, ui.copy, ui.again)),
+      el("footer", {}, ui.scope, ui.quote, form, el("div", { class: "tools" }, ui.copy, ui.again)),
     );
     root.append(ui.panel);
     if (pdfView) {
@@ -215,7 +233,7 @@
       dismiss();
     } else if (onTab && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
-      select(focusedMode);
+      select(focusedMode === "ask" ? askScope : focusedMode);
     } else if (onTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       const keys = Object.keys(MODES);
@@ -246,13 +264,17 @@
     const switched = nextMode !== mode;
     if (switched) pinned = false;
     mode = nextMode;
+    if (asks(mode)) askScope = mode;
     for (const [key, tab] of Object.entries(ui.tabs)) {
-      tab.setAttribute("aria-selected", String(key === mode));
-      tab.tabIndex = key === mode ? 0 : -1;
+      tab.setAttribute("aria-selected", String(key === tabOf(mode)));
+      tab.tabIndex = key === tabOf(mode) ? 0 : -1;
     }
-    ui.thread.setAttribute("aria-labelledby", ui.tabs[mode].id);
+    ui.scope.hidden = !asks(mode);
+    for (const [key, button] of Object.entries(ui.scopes)) button.setAttribute("aria-pressed", String(key === mode));
+    ui.thread.setAttribute("aria-labelledby", ui.tabs[tabOf(mode)].id);
     draw();
     if (switched) ui.scroll.scrollTop = 0; // 다른 답은 맨 위부터
+    if (mode === "notes") return; // 이 페이지의 본문은 필요 없다
 
     if (!article) {
       const pageUrl = location.href;
@@ -267,7 +289,7 @@
       draw();
       if (mode === "ask" && host.shadowRoot.activeElement === ui.panel) focusPanel();
     }
-    if (mode !== "ask" && !article.missing && threads[mode].length === 0) generate(mode); // 묻기는 질문을 기다린다
+    if (!asks(mode) && !article.missing && threads[mode].length === 0) generate(mode); // 묻기는 질문을 기다린다
   }
 
   // 본문을 읽는다. 글이 조금 늦게 뜨는 페이지(나중에 채우는 사이트, iframe 안의 글)가 있어 몇 번 더 읽어 본다.
@@ -289,10 +311,11 @@
     const entry = { role: "assistant", content: "", state: "streaming" };
     thread.push(entry);
 
-    const finish = (state, error) => {
+    const finish = (state, error, code) => {
       if (entry.state !== "streaming") return;
       entry.state = state;
       entry.error = error;
+      entry.code = code;
       if (ports[target] === port) ports[target] = null;
       clearInterval(heartbeat);
       port?.disconnect();
@@ -323,6 +346,9 @@
           ui.model.textContent = message.model;
           ui.model.title = message.model;
         }
+      } else if (message.type === "notes") {
+        entry.notes = message.notes; // 읽은 노트들: 답이 든 번호를 글로 잇는다
+        entry.total = message.total;
       } else if (message.type === "delta") {
         entry.content += message.text;
         if (target === mode) queueDraw();
@@ -330,14 +356,14 @@
         entry.cached = !!message.cached; // 앞서 만든 답을 다시 보여 준 것
         finish("done");
       } else if (message.type === "error") {
-        finish("error", message.message);
+        finish("error", message.message, message.code);
       }
     });
     port.onDisconnect.addListener(() => finish("error", t("errPortClosed")));
     port.postMessage({
       type: "start",
       mode: target,
-      article: { title: article.title, text: article.text, truncated: article.truncated },
+      article: target === "notes" ? null : { title: article.title, text: article.text, truncated: article.truncated },
       thread: prior,
       fresh,
     });
@@ -373,14 +399,14 @@
 
   // 처음부터 다시: 이 모드의 대화를 지우고 첫 답을 새로 받는다. 본문을 못 찾았던 페이지라면 본문부터 다시 읽는다.
   function restart() {
-    if (article?.missing) {
+    if (article?.missing && mode !== "notes") {
       article = null;
       select(mode);
       return;
     }
     stop(mode);
     threads[mode] = [];
-    if (mode === "ask") {
+    if (asks(mode)) {
       draw();
       focusPanel();
       return;
@@ -419,7 +445,7 @@
   // 마지막 답이 다 온 뒤에만 이어 물을 수 있다. 묻기 탭은 질문부터 시작한다.
   function canAsk() {
     const last = threads[mode].at(-1);
-    if (!last) return mode === "ask" && !!article && !article.missing;
+    if (!last) return mode === "notes" || (mode === "ask" && !!article && !article.missing);
     return last.role === "assistant" && last.state === "done";
   }
 
@@ -484,15 +510,20 @@
   // 방금 남긴 글과 태그가 겹치는, 전에 읽은 글. 누르면 그 글의 원문이 새 탭에 열린다 (잊고 있던 글을 다시 보게).
   function relatedList() {
     const items = note.related.map((entry) => {
-      // 주소는 노트의 머리말에서 읽은 것이다: http(s) 가 아니면 링크로 만들지 않는다.
-      const title = /^https?:\/\//i.test(entry.url)
-        ? el("a", { href: entry.url, target: "_blank", rel: "noopener noreferrer", text: entry.title })
-        : el("span", { text: entry.title });
+      const title = noteLink(entry.title, entry.url);
       const why = [entry.date, entry.shared.join(", ")].filter(Boolean).join("  ");
       return el("li", {}, title, el("span", { class: "relatedwhy", text: why }));
     });
     return el("div", { class: "related" }, el("p", { class: "relatedhead", text: t("noteRelated") }), el("ul", {}, ...items));
   }
+
+  // 노트의 제목. 주소는 노트의 머리말에서 읽은 것이다: http(s) 가 아니면 링크로 만들지 않는다.
+  function noteLink(title, url) {
+    return /^https?:\/\//i.test(url) ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: title }) : el("span", { text: title });
+  }
+
+  // 폴더를 고르거나 권한을 허용하는 일은 설정 화면에서만 할 수 있다.
+  const NEEDS_SETTINGS = ["NO_FOLDER", "NEEDS_PERMISSION", "FOLDER_MISSING"];
 
   function noteStatus() {
     if (note.state === "saving") return t("noteSaving");
@@ -517,8 +548,7 @@
     if (note.state === "exists") return { label: t("noteOverwrite"), run: () => saveNote(true) };
     if (note.state !== "error") return null;
     if (note.code === "RELOADED") return null; // 다시 눌러도 소용없다: 페이지를 새로고침해야 한다
-    // 폴더를 고르거나 권한을 허용하는 일은 설정 화면에서만 할 수 있다.
-    if (["NO_FOLDER", "NEEDS_PERMISSION", "FOLDER_MISSING"].includes(note.code)) return { label: t("openSettings"), run: openSettings };
+    if (NEEDS_SETTINGS.includes(note.code)) return { label: t("openSettings"), run: openSettings };
     return { label: t("retry"), run: () => saveNote(note.overwrite) };
   }
 
@@ -625,7 +655,7 @@
 
   // 원래 글의 주소는 웹 페이지에서 온 것이다: http(s) 가 아니면 보이지 않는다.
   function drawOrigin() {
-    const url = /^https?:\/\//i.test(article?.source ?? "") ? article.source : "";
+    const url = mode !== "notes" && /^https?:\/\//i.test(article?.source ?? "") ? article.source : "";
     ui.origin.hidden = !url;
     if (!url) return;
     ui.origin.href = url;
@@ -637,11 +667,15 @@
     const readingAt = ui.scroll.scrollTop; // 다시 그려도 읽던 자리는 그대로
     const typing = memoCursor();
     ui.thread.textContent = "";
-    ui.body.hidden = !article || !!article.missing;
+    ui.body.hidden = mode === "notes" || !article || !!article.missing;
     if (ui.body.hidden) ui.body.open = false;
     drawOrigin();
 
-    if (!article) {
+    if (mode === "notes") {
+      ui.title.textContent = t("notesTitle");
+      if (threads.notes.length === 0) ui.thread.append(el("p", { class: "hint", text: t("notesHint") }));
+      ui.thread.append(...threads.notes.map(entryNode));
+    } else if (!article) {
       ui.title.textContent = document.title;
       ui.meta.textContent = "";
       ui.thread.append(el("p", { class: "status", text: t("reading") }));
@@ -698,12 +732,30 @@
     // 같은 글을 다시 열어 앞서 만든 답을 보여 준 경우: 새 답이 아님을 알리고, 새로 받는 방법을 알려 준다.
     if (entry.cached && entry.state === "done") node.append(el("p", { class: "cached", text: t("cachedAnswer") }));
 
+    if (entry.notes && entry.state === "done" && entry.content) node.append(citedList(entry));
+
     if (entry.state === "error") {
       const retryButton = el("button", { type: "button", class: "retry", text: t("retry") });
       retryButton.addEventListener("click", retry);
-      node.append(el("div", { class: "error", role: "alert" }, el("p", { text: entry.error }), retryButton));
+      const box = el("div", { class: "error", role: "alert" }, el("p", { text: entry.error }), retryButton);
+      if (NEEDS_SETTINGS.includes(entry.code)) {
+        const settingsButton = el("button", { type: "button", class: "opensettings", text: t("openSettings") });
+        settingsButton.addEventListener("click", () => ask({ type: "dualtr:openOptions" }));
+        box.append(" ", settingsButton);
+      }
+      node.append(box);
     }
     return node;
+  }
+
+  // 전에 읽은 글로 답했을 때: 답이 번호로 든 글들. 누르면 그 글의 원문이 새 탭에 열린다.
+  function citedList({ content, notes, total }) {
+    const items = citedNumbers(content, notes.length).map((n) => {
+      const { title, date, url } = notes[n - 1];
+      return el("li", {}, `[${n}] `, noteLink(title, url), el("span", { class: "relatedwhy", text: date }));
+    });
+    const count = notes.length < total ? t("notesReadSome", { count: notes.length, total }) : t("notesRead", { count: notes.length });
+    return el("div", { class: "related" }, ...(items.length > 0 ? [el("p", { class: "relatedhead", text: t("notesCited") }), el("ul", {}, ...items)] : []), el("p", { class: "relatedwhy", text: count }));
   }
 
   // ---------- 답의 HTML 을 화면으로 옮기기 ----------
@@ -774,13 +826,13 @@
   function updateControls() {
     const thread = threads[mode];
     const streaming = !!ports[mode];
-    const ready = !!article && !article.missing;
+    const ready = mode === "notes" || (!!article && !article.missing);
     const selected = mode === "ask" && ready ? quote : "";
-    ui.again.textContent = streaming ? t("stop") : article?.missing ? t("reread") : mode === "ask" ? t("askClear") : t("regenerate");
-    ui.again.disabled = !article || (ready && mode === "ask" && thread.length === 0); // 본문을 읽는 중, 비울 대화가 없다
+    ui.again.textContent = streaming ? t("stop") : !ready && article?.missing ? t("reread") : asks(mode) ? t("askClear") : t("regenerate");
+    ui.again.disabled = (!article && !ready) || (ready && asks(mode) && thread.length === 0); // 본문을 읽는 중, 비울 대화가 없다
     ui.quote.hidden = !selected;
     ui.quoteText.textContent = selected;
-    ui.question.placeholder = selected ? t("askQuotePlaceholder") : t("askPlaceholder");
+    ui.question.placeholder = mode === "notes" ? t("notesPlaceholder") : selected ? t("askQuotePlaceholder") : t("askPlaceholder");
     ui.copy.disabled = !thread.some((entry) => entry.role === "assistant" && entry.content);
     ui.question.disabled = !ready;
     ui.ask.disabled = !canAsk() || !(ui.question.value.trim() || selected);

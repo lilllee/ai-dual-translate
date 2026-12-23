@@ -22,6 +22,7 @@ function check(name, ok, detail = "") {
 
 const PAGES = ["article.html", "article-div.html", "article-thread.html"];
 const readRequests = []; // 읽기 패널이 보낸 요청 (요약 · 분석 · 인사이트)
+const noteQuestions = []; // 전에 읽은 글에 묻는 요청
 const keywordRequests = []; // 남길 때 키워드를 묻는 요청
 let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
 
@@ -53,6 +54,9 @@ const server = createServer((req, res) => {
         keywordRequests.push(body);
         await sleep(300); // 두 번 눌렀을 때 첫 요청이 아직 끝나지 않았게
         send(nextKeywords);
+      } else if (system.startsWith("You answer questions from")) {
+        noteQuestions.push(body.messages);
+        send("워커의 수명 이야기는 전에 읽었다 [2]. 없는 번호 [7].");
       } else if (system.startsWith("You help a reader")) {
         const first = body.messages[1].content;
         readRequests.push({ body, first });
@@ -105,6 +109,12 @@ try {
       headings: () => q("[...root.querySelectorAll('.answer h3')].map((h) => h.textContent)"),
       click: (selector) => q(`(root.querySelector(${JSON.stringify(selector)}).click(), true)`),
       text: (selector) => q(`root.querySelector(${JSON.stringify(selector)})?.innerText ?? null`),
+      // 전에 읽은 글에 묻는다.
+      askNotes: async (question) => {
+        await q("(root.querySelector('[data-mode=ask]').click(), root.querySelector('[data-scope=notes]').click(), true)");
+        await q(`((box) => { box.value = ${JSON.stringify(question)}; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })(root.querySelector(".ask textarea"))`);
+        await q("(root.querySelector('.ask button').click(), true)");
+      },
       // 메모 칸에 글을 넣는다 (사람이 친 것처럼 input 이벤트까지).
       memo: (text) => q(`((box) => { box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })(root.querySelector(".memo"))`),
       done: () =>
@@ -140,6 +150,7 @@ try {
   const a = await openPage(urlA);
   await step("[1] 인사이트 열기", a);
   const popup = await openPage(popupUrl(await tabIdOf(urlA)));
+  check("팝업에 전에 읽은 글에 묻는 단추가 있다", (await popup.eval("document.querySelector('#notes')?.textContent ?? null")) === "전에 읽은 글에 묻기");
   check("팝업에 인사이트 단추가 있다", (await popup.eval("document.querySelector('#insight')?.textContent ?? null")) === "이 글의 인사이트");
   await popup.close();
 
@@ -189,6 +200,12 @@ try {
   const optionsUrl = extensionUrl("options/options.html");
   await waitFor("설정 화면", () => browser.strays.some((url) => url.startsWith(optionsUrl)), 10000).catch(() => {});
   check("'설정 열기'를 누르면 설정 화면이 열린다", browser.strays.some((url) => url.startsWith(optionsUrl)), JSON.stringify(browser.strays));
+
+  await rb.askNotes("전에 뭘 읽었지?");
+  await waitFor("안내", async () => (await rb.q("!!root.querySelector('.opensettings')")) === true, 10000).catch(() => {});
+  check("폴더가 없으면 전에 읽은 글에 물어도 그렇게 알리고 설정으로 이어 준다", (await rb.text(".error p")) === "저장할 폴더를 아직 고르지 않았습니다." && (await rb.text(".opensettings")) === "설정 열기" && noteQuestions.length === 0, String(await rb.text(".thread")));
+  await rb.click(".again");
+  await rb.click("[data-mode=insight]");
 
   // ===== [4] 남기기 =====
   // 확장의 페이지 안에서: 가상 폴더(OPFS)의 하위 디렉터리를 진짜 폴더 대신 넣고, 거기 쓰인 노트를 읽는다.
@@ -276,6 +293,23 @@ try {
   check("덮어써도 처음 날짜, 태그, 직접 더한 속성이 남고 새 메모가 들어간다", noteA2.startsWith(`---\ntitle: "How service workers stay alive"\nurl: "${urlA}"\nsaved: 2026-01-02\ntags:\n  - LLM\n  - AI-safety\nstatus: 읽음\n---\n## 내 메모\n\n다시 읽고 적은 메모\n\n## 한 줄\n`), noteA2.slice(0, 220));
   check("덮어써도 직접 만든 절과 끝에 덧붙인 글이 남는다 (원문은 한 번만)", noteA2.includes("\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n") && noteA2.endsWith("\n\n끝에 덧붙인 글\n") && noteA2.split("BODYMARK1").length === 2, noteA2.slice(-300));
   await ra.memo("");
+
+  // ===== [6-2] 전에 읽은 글에 묻기 =====
+  await step("[6-2] 전에 읽은 글에 묻기", a);
+  const readsBefore = readRequests.length;
+  await ra.askNotes("워커는 왜 잠들지?");
+  await waitFor("답", async () => (await ra.q("!!root.querySelector('.related')")) === true, 10000).catch(() => {});
+  const question = noteQuestions[0]?.[1]?.content ?? "";
+  check("최근 노트부터 번호를 붙여 보낸다 (메모와 정리만, 원문은 빼고)", question.includes(`<note number="1">\nTitle: Notes on batching requests\nSaved: ${today}\n`) && question.includes('<note number="2">\nTitle: How service workers stay alive\nSaved: 2026-01-02\n') && question.includes("다시 읽고 적은 메모") && question.includes("[[다른 노트]]와 이어진다") && !question.includes("BODYMARK1") && question.endsWith("워커는 왜 잠들지?"), question.slice(0, 400));
+  const cited = await ra.q("[...root.querySelectorAll('.related li')].map((li) => [li.querySelector('a')?.textContent, li.querySelector('a')?.href])");
+  check("답이 든 글이 링크로 붙는다 (없는 번호는 빼고)", JSON.stringify(cited) === JSON.stringify([["How service workers stay alive", urlA]]) && (await ra.text(".related")).includes("노트 2개를 읽었습니다."), JSON.stringify(cited));
+  check("지금 보는 글은 보내지 않는다", readRequests.length === readsBefore && noteQuestions.length === 1);
+  await ra.click("[data-mode=insight]");
+  await ra.click("[data-mode=ask]");
+  check("묻기 탭으로 돌아오면 고른 쪽과 대화가 그대로다", (await ra.q("root.querySelector('[data-scope=notes]').getAttribute('aria-pressed')")) === "true" && (await ra.q("root.querySelectorAll('.question').length")) === 1);
+  await ra.click("[data-scope=ask]");
+  check("'이 글' 쪽은 따로 비어 있다", (await ra.q("root.querySelectorAll('.question').length")) === 0);
+  await ra.click("[data-mode=insight]");
 
   // 소개 글: 원래 글의 주소가 노트에 남는다
   const urlT = origin + "/article-thread.html";
