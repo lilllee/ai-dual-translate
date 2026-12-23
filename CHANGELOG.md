@@ -2,6 +2,11 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.22.0 — 2026-12-23
+
+- **Requests at once now covers all tabs.** Each page used to count only its own, so three translated tabs could send three times the number you set. When there is room, the tab you are looking at goes first.
+- **Paragraphs on screen are translated first**, even after scrolling past many others.
+
 ## 0.21.1 — 2026-12-23
 
 - Fixed an extra blank line between the insights and the summary in a saved note.

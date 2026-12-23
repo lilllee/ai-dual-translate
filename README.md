@@ -124,7 +124,7 @@ Anything that speaks OpenAI's `/v1/chat/completions`.
 Icon → **Server settings** → **Add a server**: Ollama, LM Studio, vLLM, OpenAI API, OpenRouter, or type an address. Servers running on your computer are marked.
 The address and API key stay in this browser.
 
-**Requests at once** (per server, 1–8, default 2): how many translation requests are sent together. A server that handles several requests at the same time (vLLM) is faster at 4. A server that handles one at a time gains nothing above 2.
+**Requests at once** (per server, 1–8, default 2): how many translation requests are sent together. A server that handles several requests at the same time (vLLM) is faster at 4. A server that handles one at a time gains nothing above 2. The number covers all tabs together. The tab you are looking at and the paragraphs on screen go first. Summaries and questions are not counted.
 
 If the server answers HTTP 429 with a `Retry-After` header, the extension waits that long and tries once more (up to 10 seconds; longer waits are reported instead).
 

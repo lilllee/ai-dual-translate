@@ -4,7 +4,7 @@
   if (globalThis.__dualtrLoaded) return; // 두 번 주입돼도 한 번만 동작
   globalThis.__dualtrLoaded = true;
 
-  const { shouldTranslateText, needsLanguageDetection, isDetectedAsTarget, isNavLike, groupBlocks, isSameText, pickTextColor } =
+  const { shouldTranslateText, needsLanguageDetection, isDetectedAsTarget, isNavLike, groupBlocks, nearestGroup, isSameText, pickTextColor } =
     globalThis.__dualtrRules;
   const { parseTagged, stripTags } = globalThis.__dualtrRich;
   const { t } = globalThis.__dualtrI18n;
@@ -591,7 +591,9 @@
       }
       return;
     }
-    const group = groups.shift();
+    // 먼저 묶인 차례가 아니라 지금 보고 있는 자리에 가까운 것부터: 빨리 내려가면 지나친 문단이 앞에 쌓여 있다.
+    const placeOf = (items) => items.find(({ block }) => block.isConnected)?.block.getBoundingClientRect() ?? null;
+    const [group] = groups.splice(nearestGroup(groups.map(placeOf), innerHeight), 1);
     const startedIn = generation;
     lastStart = Date.now();
     inFlight++;
@@ -641,6 +643,7 @@
 
   function fail(group, error) {
     group.forEach((item) => markFailed(item.block));
+    if (error.code === "CANCELLED") return; // 차례를 기다리다 버려진 요청: 까닭은 이미 알렸다 (다시 시도하면 이 문단들도 다시 보낸다)
     // 빈 응답 한 건은 그 묶음만의 문제일 수 있다. 그 밖의 오류는 다음 요청도 같은 식으로 실패하므로
     // 이 탭의 모든 프레임을 멈춘다 (background 가 알린다).
     if (error.code === "BAD_RESPONSE") {

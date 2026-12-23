@@ -88,6 +88,19 @@
     return groups;
   }
 
+  // 다음에 보낼 묶음: 지금 화면에 보이는 것 가운데 맨 위, 없으면 화면에서 가장 가까운 것.
+  // places: 묶음마다 [{ top, bottom }] (화면 맨 위가 0) 또는 null (페이지에서 사라진 문단), height: 화면 높이
+  function nearestGroup(places, height) {
+    const away = ({ top, bottom }) => (bottom < 0 ? -bottom : Math.max(0, top - height));
+    let best = 0;
+    places.forEach((place, index) => {
+      if (!place) return;
+      const now = places[best];
+      if (!now || away(place) < away(now) || (away(place) === away(now) && place.top < now.top)) best = index;
+    });
+    return best;
+  }
+
   // 모델이 고유명사 등을 그대로 돌려준 경우: 같은 줄을 두 번 보여 줄 필요가 없다.
   function isSameText(original, translation) {
     const fold = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -115,6 +128,7 @@
     isDetectedAsTarget,
     isNavLike,
     groupBlocks,
+    nearestGroup,
     isSameText,
     pickTextColor,
   };

@@ -6,6 +6,7 @@ import { CONFIG } from "./lib/config.js";
 import { currentPdfUrl, openPdfReader, pdfRequestKey } from "./lib/pdf-tab.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
+import { createLimiter } from "./lib/limiter.js";
 import { renderMarkdown } from "./lib/render.js";
 import { buildKeywordMessages, buildNotesMessages, buildReadMessages } from "./lib/prompts.js";
 import { findSaved, getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
@@ -33,6 +34,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 번역문·요약을 브라우저가 켜져 있는 동안 기억한다 (메모리에만: 브라우저를 닫으면 사라진다).
 const cache = createCache(chrome.storage.session);
+
+// 번역 요청은 서버마다 정한 수까지만 함께 보낸다 (탭과 프레임을 모두 합쳐서). 보고 있는 탭이 먼저다.
+// 요약과 묻기는 세지 않는다: 눌러 놓고 기다리는 것이라 번역 뒤에 줄을 세우지 않는다.
+const limiter = createLimiter();
+const frontTabs = new Map(); // 창 → 그 창에서 보고 있는 탭
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => frontTabs.set(windowId, tabId));
+chrome.windows.onRemoved.addListener((windowId) => frontTabs.delete(windowId));
 
 // Shadow DOM 안에는 페이지 스타일시트가 닿지 않아 content script 가 직접 넣어야 한다 → 내용을 건네준다.
 const cssText = fetch(chrome.runtime.getURL(CONTENT_CSS)).then((res) => res.text());
@@ -121,7 +129,10 @@ async function readOriginal(url, from) {
   }
 }
 
-chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(pdfRequestKey(id)));
+chrome.tabs.onRemoved.addListener((id) => {
+  limiter.drop(id);
+  chrome.storage.session.remove(pdfRequestKey(id));
+});
 
 // 맨 위 프레임에 지금 상태를 묻는다. content script 가 없으면 null.
 async function tabState(tabId) {
@@ -141,6 +152,7 @@ async function toggleTab(tabId) {
     state = { active: false };
   }
   const active = !state.active;
+  if (!active) limiter.drop(tabId);
   broadcast(tabId, { type: "dualtr:set", active });
   setBadge(tabId, { active, paused: false });
   return { available: true, active, paused: false };
@@ -274,14 +286,16 @@ async function messagesFromNotes({ thread }, settings, language, post) {
 // 팝업에서 고른 번역 모델(서버·모델), 설정 화면에서 고른 언어로 번역한다. 고를 때마다 저장소가 바뀌므로 요청마다 읽는다.
 // 기억하고 있는 문단은 서버에 다시 묻지 않는다 (새로고침, 같은 글을 다시 열 때).
 // title: 그 페이지의 제목. 번역의 문맥으로만 쓰인다.
-async function translate(texts, { title } = {}) {
+async function translate(texts, { title, tab } = {}) {
   const settings = await loadSettings();
   const service = resolveService(settings);
   const targetLanguage = targetLanguageOf(settings);
+  if (tab?.active) frontTabs.set(tab.windowId, tab.id); // service worker 가 다시 뜨면 onActivated 로 들은 것이 없다
+  const turn = { limit: batchFor(settings).maxConcurrentRequests, owner: tab?.id, isFront: () => frontTabs.get(tab?.windowId) === tab?.id };
   return translateWithCache(texts, {
     cache,
     keyOf: (text) => translationKey(service, targetLanguage, text),
-    translate: (missing) => translateTexts(missing, { service, targetLanguage, title }),
+    translate: (missing) => limiter.run(service.apiUrl, turn, () => translateTexts(missing, { service, targetLanguage, title })),
   });
 }
 
@@ -313,7 +327,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case "dualtr:translate":
-      translate(message.texts, { title: message.title }).then(
+      translate(message.texts, { title: message.title, tab: sender.tab }).then(
         (translations) => sendResponse({ ok: true, translations }),
         (err) =>
           sendResponse({
@@ -325,6 +339,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "dualtr:failed": // 어느 프레임에서 서버 오류 → 탭 전체를 멈춘다
       if (!tabId) break;
+      limiter.drop(tabId);
       broadcast(tabId, { type: "dualtr:pause", message: message.message });
       setBadge(tabId, { active: true, paused: true });
       break;
@@ -353,6 +368,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       cache
         .clear(PREFIXES.translation)
         .then(() => {
+          limiter.drop(message.tabId);
           broadcast(message.tabId, { type: "dualtr:redo" });
           setBadge(message.tabId, { active: true, paused: false });
           sendResponse({ ok: true });

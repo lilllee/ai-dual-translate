@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../content/rules.js";
 
-const { shouldTranslateText, isNavLike, groupBlocks } = globalThis.__dualtrRules;
+const { shouldTranslateText, isNavLike, groupBlocks, nearestGroup } = globalThis.__dualtrRules;
 
 const RULES = { minWords: 4, minChars: 24, cjkMinChars: 8, targetLanguage: "ko", targetScriptRatio: 0.5 };
 
@@ -245,6 +245,15 @@ test("믿을 만하지 않은 감지(짧은 제목, 명령줄)로는 건너뛰�
 test("다른 언어가 많이 섞인 글은 건너뛰지 않는다", () => {
   assert.equal(isDetectedAsTarget(detected(true, ["en", 62], ["es", 37]), "en"), false);
   assert.equal(isDetectedAsTarget(detected(true, ["es", 12], ["en", 88]), "en"), true); // 순서와 상관없이 가장 많은 언어
+});
+
+test("다음에 보낼 묶음: 화면에 보이는 것 가운데 맨 위, 없으면 가장 가까운 것", () => {
+  const at = (top) => ({ top, bottom: top + 50 });
+  assert.equal(nearestGroup([at(-900), at(400), at(100), at(900)], 800), 2);
+  assert.equal(nearestGroup([at(-900), at(-300), at(1500)], 800), 1); // 위로 250, 아래로 700
+  assert.equal(nearestGroup([null, at(5000)], 800), 1); // 사라진 문단은 맨 뒤로
+  assert.equal(nearestGroup([null, null], 800), 0);
+  assert.equal(nearestGroup([at(100), at(100)], 800), 0); // 같으면 먼저 묶인 것
 });
 
 test("감지 결과가 없거나 모양이 다르면 건너뛰지 않는다", () => {

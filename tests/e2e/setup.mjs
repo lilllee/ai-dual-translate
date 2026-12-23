@@ -16,7 +16,12 @@ function check(name, ok, detail = "") {
 //   /blocked/v1/...  모델 목록은 주지만 요청은 내용 없는 403 으로 막는다 (Ollama 의 출처 검사와 같은 모양)
 //   /quick/v1/...    짧은 번역에 일반 JSON 으로 답한다
 //   /reasoning/v1/... 짧은 번역에 추론 내용과 함께 답한다
+//   /slow/v1/...     0.4초 뒤에 답하고, 한꺼번에 몇 개를 받았는지 센다
 const requests = [];
+const slow = { now: 0, most: 0, texts: [] };
+const longPage = (name) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title></head><body><main><article>
+${Array.from({ length: 24 }, (_, i) => `<p>Paragraph ${i + 1} of the ${name} page explains one more thing about how requests wait for their turn.</p>`).join("\n")}
+</article></main></body></html>`;
 const JSON_TYPE = { "content-type": "application/json" };
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Service workers in extensions</title></head><body><main><article>
 <h1>Service workers in extensions</h1>
@@ -30,7 +35,7 @@ const server = createServer((req, res) => {
   const blocked = req.url.startsWith("/blocked/");
   const reasoning = req.url.startsWith("/reasoning/");
   const shortReply = reasoning || req.url.startsWith("/quick/");
-  const path = req.url.replace(/^\/(blocked|quick|reasoning)/, "");
+  const path = req.url.replace(/^\/(blocked|quick|reasoning|slow)/, "");
   if (path === "/v1/models") {
     if (!blocked && req.headers.authorization !== "Bearer test-key") {
       res.writeHead(401, JSON_TYPE);
@@ -46,7 +51,7 @@ const server = createServer((req, res) => {
     }
     let raw = "";
     req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       const body = JSON.parse(raw);
       if (!Array.isArray(body.messages)) {
         res.writeHead(400, JSON_TYPE); // 연결 확인이 보내는 빈 요청
@@ -62,13 +67,19 @@ const server = createServer((req, res) => {
       const reading = body.messages[0].content.startsWith("You help a reader");
       const paragraphs = body.messages.at(-1).content.split("\n\n%%\n\n").length;
       const reply = reading ? "## 要約\n\nテストの答えです。" : Array.from({ length: paragraphs }, (_, i) => `偽の翻訳 ${i + 1}`).join("\n\n%%\n\n");
+      if (req.url.startsWith("/slow/")) {
+        slow.texts.push(body.messages.at(-1).content);
+        slow.most = Math.max(slow.most, ++slow.now);
+        await new Promise((ok) => setTimeout(ok, 400));
+        slow.now--;
+      }
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: reply } }] })}\n\ndata: [DONE]\n\n`);
     });
     return;
   }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(PAGE);
+  res.end(path.startsWith("/long") ? longPage(path.slice("/long-".length)) : PAGE);
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${server.address().port}`;
@@ -227,6 +238,21 @@ try {
   const answerStyle = await page.eval(`(() => { const a = ${PANEL}.querySelector('.answer'); return a.lang + '|' + getComputedStyle(a).wordBreak; })()`);
   check("일본어 답은 글자 사이에서 줄이 꺾인다 (한국어처럼 낱말 단위로 묶지 않는다)", answerStyle === "ja|normal", answerStyle);
   check("한국어·영어가 아닌 언어는 소제목을 옮겨 쓰라고 시킨다", /Translate each heading into Japanese/.test(readRequest?.messages[1].content ?? ""));
+
+  console.log("\n[3-1] 두 탭을 함께 번역할 때");
+  const before = await stored();
+  await store({ ...before, servers: [...before.servers, fake({ id: "slow", name: "Slow", baseUrl: origin + "/slow/v1", concurrency: 2 })], selected: { serverId: "slow", model: "fake-gpt" } });
+  const pages = [];
+  for (const name of ["first", "second"]) {
+    pages.push(await openPage(`${origin}/long-${name}`));
+    await clickAction(`${origin}/long-${name}`);
+  }
+  const shown = (tab) => tab.eval("[...document.querySelectorAll('p')].filter((p) => p.getBoundingClientRect().top < innerHeight).every((p) => p.dataset.dualtrState === 'done')");
+  await waitFor("두 탭의 번역", async () => (await shown(pages[0])) && (await shown(pages[1])), 30000).catch(() => {});
+  check("두 탭의 보이는 문단이 모두 번역된다", (await shown(pages[0])) && (await shown(pages[1])));
+  check("두 탭을 합쳐도 서버에 한꺼번에 가는 요청은 정한 수(2)까지다", slow.most === 2, `가장 많을 때 ${slow.most}개, 모두 ${slow.texts.length}개`);
+  for (const tab of pages) await tab.close();
+  await store(before);
 
   console.log("\n[4] 요청을 막는 서버를 골랐을 때");
   await store({ ...(await stored()), selected: { serverId: saved.servers[1].id, model: "fake-gpt" } });
