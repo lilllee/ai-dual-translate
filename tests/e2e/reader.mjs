@@ -270,10 +270,10 @@ try {
   await step("[5] 이어 묻기 (키보드로)", p);
   await p.eval("window.__pageKeys.length = 0");
   check("묻기 전에는 '묻기' 단추가 꺼져 있다", await r.q("root.querySelector('.ask button').disabled"));
-  await r.q("(root.querySelector('textarea').focus(), true)");
+  await r.q("(root.querySelector('.ask textarea').focus(), true)");
   await key(p, "j", "KeyJ", 74, "j");
   await cdp.send("Input.insertText", { text: " 는 무슨 뜻인가요?" }, p.session);
-  check("입력한 글이 질문 칸에 들어간다", (await r.q("root.querySelector('textarea').value")) === "j 는 무슨 뜻인가요?", await r.q("root.querySelector('textarea').value"));
+  check("입력한 글이 질문 칸에 들어간다", (await r.q("root.querySelector('.ask textarea').value")) === "j 는 무슨 뜻인가요?", await r.q("root.querySelector('.ask textarea').value"));
   await key(p, "Enter", "Enter", 13, "\r");
   await waitFor("이어 묻기 요청", () => readRequests.length === 3, 10000).catch(() => {});
   await r.done(2);
@@ -288,14 +288,14 @@ try {
   );
   check("글도 다시 보낸다", follow?.first.includes("BODYMARK1"));
   check("질문과 답이 차례로 보인다", (await r.q("root.querySelector('.question')?.textContent")) === "j 는 무슨 뜻인가요?" && /이어 묻기에 대한 답: j 는 무슨 뜻인가요\?/.test(await r.text()), await r.text());
-  check("질문 칸이 비워진다", (await r.q("root.querySelector('textarea').value")) === "");
-  const askBox = await r.q("(() => { const t = root.querySelector('textarea'); return { scroll: t.scrollHeight, client: t.clientHeight }; })()");
+  check("질문 칸이 비워진다", (await r.q("root.querySelector('.ask textarea').value")) === "");
+  const askBox = await r.q("(() => { const t = root.querySelector('.ask textarea'); return { scroll: t.scrollHeight, client: t.clientHeight }; })()");
   check("비운 질문 칸에 스크롤이 생기지 않는다", askBox.scroll <= askBox.client, JSON.stringify(askBox));
   check("패널에서 누른 키가 페이지의 단축키로 새지 않는다", (await p.eval("window.__pageKeys.length")) === 0, await p.eval("JSON.stringify(window.__pageKeys)"));
 
   // ===== [6] 중지 · 다시 만들기 · 복사 =====
   await step("[6] 중지, 다시 만들기, 복사", p);
-  await r.q("(() => { const t = root.querySelector('textarea'); t.value = '천천히 답해 주세요'; t.dispatchEvent(new Event('input', { bubbles: true })); root.querySelector('.ask button').click(); return true; })()");
+  await r.q("(() => { const t = root.querySelector('.ask textarea'); t.value = '천천히 답해 주세요'; t.dispatchEvent(new Event('input', { bubbles: true })); root.querySelector('.ask button').click(); return true; })()");
   await waitFor("천천히 오는 답", async () => /조각2/.test((await r.text()) || ""), 15000).catch(() => {});
   check("답을 받는 중에는 이어 물을 수 없다", await r.q("root.querySelector('.ask button').disabled"));
   await r.click(".again"); // 지금은 '중지'
@@ -537,7 +537,7 @@ try {
   await waitFor("안내", async () => /찾지 못했습니다/.test((await er.text()) || ""), 10000).catch(() => {});
   check("본문을 찾지 못했다고 알려 준다", /이 페이지에서 요약할 본문을 찾지 못했습니다/.test(await er.text()), await er.text());
   check("모델에게 묻지 않는다", readRequests.length === n);
-  check("질문 칸은 꺼져 있고, 단추는 '다시 읽기'다", (await er.q("root.querySelector('textarea').disabled")) && (await er.againLabel()) === "다시 읽기" && !(await er.q("root.querySelector('.again').disabled")), await er.againLabel());
+  check("질문 칸은 꺼져 있고, 단추는 '다시 읽기'다", (await er.q("root.querySelector('.ask textarea').disabled")) && (await er.againLabel()) === "다시 읽기" && !(await er.q("root.querySelector('.again').disabled")), await er.againLabel());
   const lateArticle = `(() => {
     const el = document.createElement('article');
     el.innerHTML = '<h1>A post that arrived late</h1>' +
@@ -608,7 +608,7 @@ try {
   await lr.click("[data-mode=summary]"); // 받아 둔 긴 답
   await sleep(300);
   check("다른 탭으로 바꾸면 그 답의 맨 위부터 보여 준다", (await scrollState()).top === 0 && (await scrollState()).overflow > 200, JSON.stringify(await scrollState()));
-  await lr.q("(() => { const t = root.querySelector('textarea'); t.value = '긴 답 뒤에 묻는 질문'; t.dispatchEvent(new Event('input', { bubbles: true })); root.querySelector('.ask button').click(); return true; })()");
+  await lr.q("(() => { const t = root.querySelector('.ask textarea'); t.value = '긴 답 뒤에 묻는 질문'; t.dispatchEvent(new Event('input', { bubbles: true })); root.querySelector('.ask button').click(); return true; })()");
   await lr.done(2);
   await sleep(300);
   const questionAt = await lr.q("(() => { const s = root.querySelector('.scroll').getBoundingClientRect(); const q = root.querySelector('.question').getBoundingClientRect(); return { top: Math.round(q.top - s.top), bottom: Math.round(s.bottom - q.bottom) }; })()");

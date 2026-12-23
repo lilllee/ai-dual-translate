@@ -239,7 +239,7 @@ try {
   check("남기면 파일 이름과 키워드를 보여 준다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드: LLM, AI-safety`, await saveState(ra));
   const noteA = await vault.read(FOLDER, fileA);
   check("노트는 머리말(제목, 주소, 날짜, 태그), 정리, 원문 순서다", noteA.startsWith(`---\ntitle: "How service workers stay alive"\nurl: "${urlA}"\nsaved: ${today}\ntags:\n  - LLM\n  - AI-safety\n---\n## 한 줄\n`) && noteA.includes("\n## 원문\n\n"), noteA.slice(0, 200));
-  check("노트에도 원문에 있는 인용만 들어간다", noteA.includes('\n## 기억할 문장\n\n> "That short life surprises people who are used to background pages."\n>\n> (짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)\n\n## 원문\n') && !noteA.includes("Workers never sleep"), noteA.slice(noteA.indexOf("## 기억할 문장"), noteA.indexOf("## 원문") + 8));
+  check("노트에도 원문에 있는 인용만 들어간다", noteA.includes('\n## 기억할 문장\n\n> "That short life surprises people who are used to background pages."\n>\n> (짧은 수명은 백그라운드 페이지에 익숙한 사람을 놀라게 한다.)\n\n## 한 줄 요약\n\n가짜 요약.\n\n## 원문\n') && !noteA.includes("Workers never sleep"), noteA.slice(noteA.indexOf("## 기억할 문장"), noteA.indexOf("## 원문") + 8));
   const original = noteA.split("\n## 원문\n\n")[1] ?? "";
   check("원문 절에 글의 본문이 있다", original.includes("BODYMARK1") && original.includes("state has to live in storage"), original.slice(0, 200));
   const kept = ["\\<img", "\\![추적]", "\\[\\[가짜 링크]]", "[나쁜 링크\\](javascript:", "`​= this.file.name`"].filter((piece) => !noteA.includes(piece));
