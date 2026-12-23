@@ -1,6 +1,7 @@
 // 설정 화면: 번역할 언어를 고르고, 모델 서버(주소·키·추가 요청 값)를 등록하고, 노트를 남길 폴더를 정한다. 모델 선택은 팝업에서 한다.
 import { CONFIG } from "../lib/config.js";
 import { fetchModels, loadDefaults, loadSettings, probeAdvice, probeChat, probeModelFor, probeTranslate, saveSettings } from "../lib/settings.js";
+import { formatGlossary, parseGlossary } from "../lib/glossary.js";
 import { clearVaultHandle, getVaultHandle, permissionOf, setVaultHandle } from "../lib/vault.js";
 import "../content/i18n.js"; // 화면 문구
 
@@ -12,6 +13,8 @@ const saved = document.querySelector("#saved");
 const language = document.querySelector("#language");
 const panelPlace = document.querySelector("#panel-place");
 const autoSites = document.querySelector("#auto-sites");
+const glossary = document.querySelector("#glossary");
+glossary.placeholder = t("glossaryPlaceholder");
 const notesFolder = document.querySelector("#notes-folder");
 const vault = {
   name: document.querySelector("#vault-name"),
@@ -91,6 +94,7 @@ function render() {
   language.value = settings.targetLanguage;
   panelPlace.value = settings.panelPlace;
   autoSites.value = settings.autoSites.join("\n");
+  glossary.value = formatGlossary(settings.glossary);
   notesFolder.value = settings.notesFolder;
   list.textContent = "";
   settings.servers.forEach(addCard);
@@ -253,7 +257,7 @@ async function save() {
     say(t("urlInvalid"), true);
     return;
   }
-  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, autoSites: autoSites.value.split("\n"), panelPlace: panelPlace.value, notesFolder: notesFolder.value });
+  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, glossary: parseGlossary(glossary.value), autoSites: autoSites.value.split("\n"), panelPlace: panelPlace.value, notesFolder: notesFolder.value });
   render(); // 정리된 값(공백 제거 등)으로 다시 보여 준다
   say(t("saved"));
 }

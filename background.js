@@ -7,6 +7,7 @@ import { currentPdfUrl, openPdfReader, pdfRequestKey } from "./lib/pdf-tab.js";
 import { openSideReader } from "./lib/side-tab.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
+import { termsIn } from "./lib/glossary.js";
 import { createLimiter } from "./lib/limiter.js";
 import { repairStray } from "./lib/stray.js";
 import { renderMarkdown } from "./lib/render.js";
@@ -281,7 +282,9 @@ chrome.runtime.onConnect.addListener((port) => {
       post({ type: "model", model: service.model, language: language.code }); // 답을 어느 언어로 쓰는지도 알려 준다 (줄바꿈·글꼴)
       // 글의 첫 답(요약·분석)은 기억해 둔다: 같은 글을 다시 열면 모델에 묻지 않고 바로 보여 준다.
       // 이어 묻는 질문의 답은 기억하지 않는다. '다시 만들기'(fresh)는 기억을 쓰지 않고 새로 받아 덮어쓴다.
-      const key = request.thread?.length ? null : await readKey(service, language, request);
+      const { article, thread = [] } = request;
+      const terms = article ? termsIn(settings.glossary, [article.title, article.text, ...thread.map((said) => said.content)].join("\n")) : [];
+      const key = thread.length ? null : await readKey(service, language, request, terms);
       if (key && !request.fresh) {
         const [saved] = await cache.getMany([key]);
         if (typeof saved === "string" && saved.trim()) {
@@ -290,7 +293,7 @@ chrome.runtime.onConnect.addListener((port) => {
           return;
         }
       }
-      const messages = request.mode === "notes" ? await messagesFromNotes(request, settings, language, post) : buildReadMessages(request, language.name);
+      const messages = request.mode === "notes" ? await messagesFromNotes(request, settings, language, post) : buildReadMessages(request, language.name, { terms });
       const answer = await chat(messages, service, {
         signal: controller.signal,
         onDelta: (text) => post({ type: "delta", text }),
@@ -301,7 +304,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       // 답에 다른 나라 말이 섞였으면 그 줄만 고쳐 받는다. 받은 글(질문에 붙은 것까지)에 있는 말은 그대로 둔다.
       const content = await repairStray(answer, {
-        source: messages.filter(({ role }) => role === "user").map((said) => said.content).join("\n"),
+        source: [...messages.filter(({ role }) => role === "user").map((said) => said.content), ...terms.map(({ to }) => to)].join("\n"),
         language,
         ask: (correction) => chat(correction, { ...service, requestTimeoutMs: CONFIG.reader.keywordTimeoutMs }, { signal: controller.signal }),
       });
@@ -337,8 +340,8 @@ async function translate(texts, { title, tab } = {}) {
   const turn = { limit: batchFor(settings).maxConcurrentRequests, owner: tab?.id, isFront: () => frontTabs.get(tab?.windowId) === tab?.id };
   return translateWithCache(texts, {
     cache,
-    keyOf: (text) => translationKey(service, targetLanguage, text),
-    translate: (missing) => limiter.run(service.apiUrl, turn, () => translateTexts(missing, { service, targetLanguage, title })),
+    keyOf: (text) => translationKey(service, targetLanguage, text, termsIn(settings.glossary, text)),
+    translate: (missing) => limiter.run(service.apiUrl, turn, () => translateTexts(missing, { service, targetLanguage, title, terms: termsIn(settings.glossary, missing.join("\n")) })),
   });
 }
 

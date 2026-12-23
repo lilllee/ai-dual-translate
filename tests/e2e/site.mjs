@@ -1,4 +1,4 @@
-// 이 사이트는 항상 번역, 이 문단만 번역: 번역을 켜는 다른 두 길을 실제 브라우저에서 검사한다.
+// 이 사이트는 항상 번역, 이 문단만 번역, 용어집을 실제 브라우저에서 검사한다.
 // 사이트 둘은 같은 서버의 두 이름(127.0.0.1, localhost)이다. 모델은 가짜라서 config.local.json 이 없어도 돈다.
 //   npm run test:e2e:site
 import { createServer } from "node:http";
@@ -26,6 +26,7 @@ const PARTS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title
 <script>document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = "<p id='deep'>A paragraph that lives inside a shadow root.</p>";</script></body></html>`;
 
 let broken = false; // 모델 서버가 오류를 낼 때
+const systems = []; // 그때마다 함께 온 지시
 const asked = []; // 번역해 달라고 온 문단
 const server = createServer((req, res) => {
   const name = req.url.match(/^\/page-(\w+)/)?.[1];
@@ -48,6 +49,7 @@ const server = createServer((req, res) => {
       res.writeHead(400, { "content-type": "application/json" });
       return res.end('{"error":{"message":"broken on purpose"}}');
     }
+    systems.push(JSON.parse(raw).messages[0].content);
     const texts = JSON.parse(raw).messages.at(-1).content.replace(/^.*?:\n\n/, "").split("\n\n%%\n\n");
     asked.push(...texts);
     const content = texts.map((_, i) => `가짜 번역 ${i + 1}`).join("\n\n%%\n\n");
@@ -201,6 +203,18 @@ try {
   await browser.clickAction(here + "/parts");
   await waitFor("끔", async () => (await count()) === 0, 5000).catch(() => {});
   check("끄면 하나씩 번역한 것도 모두 사라진다", (await count()) === 0 && (await parts.eval("!document.querySelector('[data-dualtr-state]')")), String(await count()));
+
+  // ---------- 용어집 ----------
+  await options.eval("(() => { document.querySelector('#glossary').value = 'paragraph = 단락\\n\\nKubernetes ='; document.querySelector('#save').click(); })()");
+  await waitFor("저장", () => options.eval("document.querySelector('#glossary').value === 'paragraph = 단락\\nKubernetes'"), 5000).catch(() => {});
+  const glossary = await cdp.evaluate(worker, "chrome.storage.local.get('settings').then(({ settings }) => JSON.stringify(settings.glossary))");
+  check("설정에서 적은 용어가 저장된다", glossary === '[{"from":"paragraph","to":"단락"},{"from":"Kubernetes","to":"Kubernetes"}]', glossary);
+  await parts.front();
+  const known = asked.length;
+  await pick(by("#item"));
+  check("용어가 없는 문단은 기억해 둔 번역을 그대로 쓴다", (await shown(by("#item"))) && asked.length === known, String(asked.length - known));
+  await pick(by("#plain"));
+  check("용어가 든 문단은 그 용어와 함께 새로 묻는다", (await shown(by("#plain"))) && asked.length === known + 1 && systems.at(-1).endsWith("\n- paragraph → 단락"), systems.at(-1).slice(-200));
 } catch (err) {
   console.error("중단:", err);
   failures.push("중단");

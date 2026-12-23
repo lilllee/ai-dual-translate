@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.28.0 — 2026-12-23
+
+- **Glossary.** Decide in the settings how certain terms are written (`term = translation`, or a term on its own to leave it untranslated). Used for translations, summaries and answers. Only terms that appear in the text are sent, and after a change only the paragraphs that contain them are translated again.
+
 ## 0.27.0 — 2026-12-23
 
 - **Translate one paragraph.** Right-click on a paragraph → **Translate this paragraph**, without turning translation on for the tab. The same menu item removes the translation again.
