@@ -355,6 +355,23 @@ try {
   await sleep(500);
   check("열려 있을 때 분석 명령을 주면 분석 탭으로 바뀐다 (패널은 하나)", (await r.selected()) === "analysis" && (await p.eval("document.querySelectorAll('.dualtr-panel-host').length")) === 1);
 
+  // 글의 일부를 고르고 오른쪽 클릭 → 그 부분 묻기
+  const beforeAsk = readRequests.length;
+  await contextMenu("dualtr-ask", url, { selectionText: "state has to live in storage" });
+  await waitFor("묻기 탭", async () => (await r.selected()) === "ask", 10000).catch(() => {});
+  const quoteShown = () => r.q("(() => { const box = root.querySelector('.quote'); return box.hidden ? null : box.querySelector('.quotetext').textContent; })()");
+  check("'선택한 부분 묻기'는 묻기 탭을 열고 고른 부분을 보여 준다", (await r.selected()) === "ask" && (await quoteShown()) === "state has to live in storage", `${await r.selected()} ${await quoteShown()}`);
+  await sleep(400);
+  check("묻기 탭은 묻기 전에 모델을 부르지 않고, 질문 칸에 초점이 있다", readRequests.length === beforeAsk && (await r.q("root.activeElement === root.querySelector('.ask textarea')")) === true, String(readRequests.length - beforeAsk));
+  await r.click(".ask button"); // 아무것도 적지 않고 묻는다
+  await waitFor("묻기 요청", () => readRequests.length > beforeAsk, 10000).catch(() => {});
+  await r.done();
+  const askedPart = readRequests[beforeAsk]?.first ?? "";
+  check("고른 부분과 글을 함께 보내고, 비워 두면 설명해 달라고 한다", askedPart.includes("BODYMARK1") && askedPart.includes("<passage>\nstate has to live in storage\n</passage>") && askedPart.includes("Explain this passage"), askedPart.slice(-300));
+  check("물은 뒤에는 고른 부분이 질문에 붙고 칸에서 사라진다", (await quoteShown()) === null && (await r.q("root.querySelector('.question .quoted')?.textContent")) === "state has to live in storage");
+  await r.click(".again");
+  check("'처음부터 다시 묻기'는 대화를 비운다 (모델을 부르지 않는다)", (await r.q("root.querySelectorAll('.question, .answer').length")) === 0 && readRequests.length === beforeAsk + 1);
+
   // 링크 위에서 오른쪽 클릭 → 그 링크의 글
   const linkMenus = await cdp.evaluate(worker, "Promise.all(['dualtr-link-summary', 'dualtr-link-analysis', 'dualtr-link-insight'].map((id) => chrome.contextMenus.update(id, {}).then(() => true, () => false)))");
   check("링크용 메뉴 세 항목이 등록돼 있다", linkMenus.every(Boolean), JSON.stringify(linkMenus));

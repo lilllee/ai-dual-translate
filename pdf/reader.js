@@ -62,7 +62,7 @@ async function read(title, url) {
     const emptyInfo = article.emptyPages ? t("pdfEmptyPages", { count: article.emptyPages }) : "";
     await globalThis.__dualtrPdfPanel.show({
       ...article, title: info?.Title || title || "PDF", url, pageUrl: url, pageInfo: [pageInfo, emptyInfo].filter(Boolean).join(" · "),
-    }, request.mode);
+    }, request.mode, request.quote);
     if (active) document.querySelector("main").hidden = true;
   } catch (error) {
     if (active) show(error.name === "PasswordException" ? t("pdfPassword") : t("pdfFailed"));

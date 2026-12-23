@@ -53,6 +53,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
     add("dualtr-summary", t("actSummary"), ["page", "selection"]);
     add("dualtr-analysis", t("actAnalysis"), ["page", "selection"]);
     add("dualtr-insight", t("actInsight"), ["page", "selection"]);
+    add("dualtr-ask", t("actAskSelection"), ["selection"]);
     add("dualtr-link-summary", t("actLinkSummary"), ["link"], { targetUrlPatterns: WEB_PAGES });
     add("dualtr-link-analysis", t("actLinkAnalysis"), ["link"], { targetUrlPatterns: WEB_PAGES });
     add("dualtr-link-insight", t("actLinkInsight"), ["link"], { targetUrlPatterns: WEB_PAGES });
@@ -63,12 +64,14 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab?.id) return;
   if (READ_MENUS[info.menuItemId]) readTab(tab, READ_MENUS[info.menuItemId]);
+  else if (info.menuItemId === "dualtr-ask") readTab(tab, "ask", String(info.selectionText ?? "").trim().slice(0, CONFIG.reader.maxQuoteChars));
   else if (LINK_MENUS[info.menuItemId]) readLink(info.linkUrl, LINK_MENUS[info.menuItemId], tab);
 });
 
-async function readTab(tab, mode) {
+// quote: 그 글에서 선택한 부분 (선택한 부분을 물을 때만)
+async function readTab(tab, mode, quote = "") {
   const url = await currentPdfUrl(tab);
-  return url ? openPdfReader(tab.id, mode, url) : openReader(tab.id, mode);
+  return url ? openPdfReader(tab.id, mode, url, quote) : openReader(tab.id, mode, quote);
 }
 
 // 링크의 글: 바로 옆 새 탭에 열고, 읽을 수 있게 되면 그 탭에 패널을 띄운다.
@@ -137,8 +140,8 @@ async function inject(tabId) {
 // ---------- 읽기 패널 (지금 보는 글 요약 · 분석) ----------
 
 // 맨 위 프레임의 패널을 연다. content script 가 없는 탭이면 넣고 다시 연다. 열었으면 true.
-async function openReader(tabId, mode) {
-  const ask = () => chrome.tabs.sendMessage(tabId, { type: "dualtr:read", mode }, { frameId: 0 });
+async function openReader(tabId, mode, quote = "") {
+  const ask = () => chrome.tabs.sendMessage(tabId, { type: "dualtr:read", mode, quote }, { frameId: 0 });
   try {
     if ((await ask())?.ok) return true;
   } catch {

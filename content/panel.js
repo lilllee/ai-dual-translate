@@ -7,7 +7,7 @@
 
   const { t } = globalThis.__dualtrI18n;
   const { shareText, keepRealQuotes } = globalThis.__dualtrNotes;
-  const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis"), insight: t("tabInsight") };
+  const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis"), insight: t("tabInsight"), ask: t("tabAsk") };
   const perMode = (make) => Object.fromEntries(Object.keys(MODES).map((key) => [key, make()]));
 
   let config = null;
@@ -25,18 +25,20 @@
   let note = { state: "idle" };
   let memo = ""; // 이 글에 붙이는 내 메모 (남길 때 노트 맨 앞에 들어간다)
   const MEMO_MAX = 1000;
+  let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
   const pdfView = location.origin + location.pathname === chrome.runtime.getURL("pdf/reader.html");
   if (pdfView) {
     let expired = false;
     globalThis.__dualtrPdfPanel = {
-      async show(found, nextMode) {
+      async show(found, nextMode, selected = "") {
         config = await chrome.runtime.sendMessage({ type: "dualtr:getConfig" });
         if (expired) return;
         article = found;
         build();
+        quote = selected;
         await select(nextMode in MODES ? nextMode : "summary");
-        ui?.panel.focus();
+        focusPanel();
       },
       reset() {
         expired = true;
@@ -47,14 +49,14 @@
   } else {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message?.type !== "dualtr:read") return;
-      open(message.mode in MODES ? message.mode : "summary");
+      open(message.mode in MODES ? message.mode : "summary", message.quote);
       sendResponse({ ok: true });
     });
   }
 
   // ---------- 열기 / 닫기 ----------
 
-  async function open(nextMode) {
+  async function open(nextMode, selected = "") {
     try {
       config ??= await chrome.runtime.sendMessage({ type: "dualtr:getConfig" });
     } catch {
@@ -62,10 +64,17 @@
     }
     // 같은 탭에서 다른 글로 넘어갔으면(주소가 바뀌었으면) 앞 글의 결과를 버린다.
     // 본문을 못 찾았던 페이지는 다시 읽어 본다 (그 사이에 글이 떴을 수 있다).
-    if (article && (article.pageUrl !== location.href || article.missing)) forget();
+    if (article && (article.pageUrl !== location.href || article.missing || article.fromQuote)) forget();
     if (!host) build();
+    if (selected) quote = selected;
     select(nextMode);
-    ui.panel.focus({ preventScroll: true });
+    focusPanel();
+  }
+
+  // 묻기 탭이면 바로 질문을 쓸 수 있게 질문 칸에 초점을 둔다. 본문을 읽는 동안에는 칸이 막혀 있어 패널에 둔다 (다 읽으면 select 가 옮긴다).
+  function focusPanel() {
+    if (!ui) return;
+    (mode === "ask" && !ui.question.disabled ? ui.question : ui.panel).focus({ preventScroll: true });
   }
 
   function close() {
@@ -84,6 +93,7 @@
     threads = perMode(() => []);
     note = { state: "idle" };
     memo = "";
+    quote = "";
   }
 
   // ---------- 화면 만들기 ----------
@@ -140,6 +150,15 @@
     const closeButton = el("button", { type: "button", class: "close", "aria-label": t("close"), title: t("closeEsc"), text: "✕" });
     closeButton.addEventListener("click", dismiss);
 
+    ui.quoteText = el("span", { class: "quotetext" });
+    const dropQuote = el("button", { type: "button", class: "quotedrop", "aria-label": t("askQuoteRemove"), title: t("askQuoteRemove"), text: "✕" });
+    dropQuote.addEventListener("click", () => {
+      quote = "";
+      updateControls();
+      ui.question.focus();
+    });
+    ui.quote = el("div", { class: "quote", hidden: "" }, ui.quoteText, dropQuote);
+
     const form = el("form", { class: "ask" }, ui.question, ui.ask);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -150,7 +169,7 @@
       updateControls();
     });
     ui.copy.addEventListener("click", copyAnswer);
-    ui.again.addEventListener("click", () => (ports[mode] ? stop(mode) : restart()));
+    ui.again.addEventListener("click", () => (ports[mode] ? stop(mode, { giveBack: true }) : restart()));
 
     ui.body.append(el("summary", {}, ui.meta, el("span", { class: "peek", text: t("bodyShow") })), ui.bodyText);
     ui.body.addEventListener("toggle", fillBody);
@@ -163,7 +182,7 @@
       { class: "panel", tabindex: "-1", "aria-label": t("panelLabel") },
       el("header", {}, tabs, ui.model, closeButton),
       ui.scroll,
-      el("footer", {}, form, el("div", { class: "tools" }, ui.copy, ui.again)),
+      el("footer", {}, ui.quote, form, el("div", { class: "tools" }, ui.copy, ui.again)),
     );
     root.append(ui.panel);
     if (pdfView) {
@@ -237,14 +256,17 @@
     if (!article) {
       const pageUrl = location.href;
       reading ??= readArticle();
-      const found = await reading;
+      let found = await reading;
       reading = null;
+      // 본문을 못 찾은 페이지라도 고른 부분이 있으면 그것만으로 묻는다.
+      if (!found && quote) found = { title: document.title, text: quote, chars: quote.length, totalChars: quote.length, truncated: false, fromQuote: true };
       if (location.href !== pageUrl) return; // 읽는 사이에 다른 글로 넘어갔다
       article ??= { ...(found ?? { missing: true }), pageUrl }; // pageUrl: 글이 iframe 안에 있어도 이 탭의 주소
       if (!host) return; // 읽는 사이에 닫았다
       draw();
+      if (mode === "ask" && host.shadowRoot.activeElement === ui.panel) focusPanel();
     }
-    if (!article.missing && threads[mode].length === 0) generate(mode);
+    if (mode !== "ask" && !article.missing && threads[mode].length === 0) generate(mode); // 묻기는 질문을 기다린다
   }
 
   // 본문을 읽는다. 글이 조금 늦게 뜨는 페이지(나중에 채우는 사이트, iframe 안의 글)가 있어 몇 번 더 읽어 본다.
@@ -262,7 +284,7 @@
   // fresh: 기억해 둔 답을 쓰지 않고 새로 받는다 ('다시 만들기').
   function generate(target, { fresh = false } = {}) {
     const thread = threads[target];
-    const prior = thread.map(({ role, content }) => ({ role, content }));
+    const prior = thread.map((said) => ({ role: said.role, content: said.content, quote: said.quote }));
     const entry = { role: "assistant", content: "", state: "streaming" };
     thread.push(entry);
 
@@ -330,12 +352,21 @@
     if (target === mode) draw();
   }
 
-  function stop(target) {
+  // giveBack: 한 글자도 받기 전에 멈춘 질문을 질문 칸에 돌려놓는다 (답 없는 질문이 남으면 이어 물을 수 없다).
+  function stop(target, { giveBack = false } = {}) {
     const thread = threads[target];
     const last = thread.at(-1);
     if (!ports[target] || last?.state !== "streaming") return;
     last.stop();
-    if (last.state === "stopped") thread.pop(); // 한 글자도 받기 전에 멈췄다
+    if (last.state === "stopped") {
+      thread.pop(); // 한 글자도 받기 전에 멈췄다
+      if (giveBack && ui && thread.at(-1)?.role === "user") {
+        const asked = thread.pop();
+        ui.question.value ||= asked.content;
+        quote ||= asked.quote ?? "";
+        fitQuestion();
+      }
+    }
     if (target === mode && host) draw();
   }
 
@@ -348,6 +379,11 @@
     }
     stop(mode);
     threads[mode] = [];
+    if (mode === "ask") {
+      draw();
+      focusPanel();
+      return;
+    }
     if (mode === "insight") note = { state: "idle" }; // 새 답은 아직 남기지 않았다
     if (article) generate(mode, { fresh: true });
   }
@@ -361,8 +397,10 @@
 
   function askMore() {
     const question = ui.question.value.trim();
-    if (!question || !canAsk()) return;
-    threads[mode].push({ role: "user", content: question, state: "done" });
+    const selected = mode === "ask" ? quote : "";
+    if ((!question && !selected) || !canAsk()) return;
+    threads[mode].push({ role: "user", content: question, quote: selected, state: "done" });
+    if (selected) quote = "";
     ui.question.value = "";
     fitQuestion();
     generate(mode);
@@ -377,8 +415,12 @@
     ui.scroll.scrollTop += question.getBoundingClientRect().top - ui.scroll.getBoundingClientRect().top - 12;
   }
 
-  // 마지막 답이 다 온 뒤에만 이어 물을 수 있다.
-  const canAsk = () => threads[mode].at(-1)?.role === "assistant" && threads[mode].at(-1).state === "done";
+  // 마지막 답이 다 온 뒤에만 이어 물을 수 있다. 묻기 탭은 질문부터 시작한다.
+  function canAsk() {
+    const last = threads[mode].at(-1);
+    if (!last) return mode === "ask" && !!article && !article.missing;
+    return last.role === "assistant" && last.state === "done";
+  }
 
   async function copyAnswer() {
     const answer = threads[mode].findLast((entry) => entry.role === "assistant" && entry.content)?.content;
@@ -606,6 +648,7 @@
         : t("metaChars", { chars: article.chars.toLocaleString() });
       if (article.pageInfo) ui.meta.textContent = article.pageInfo + " · " + ui.meta.textContent;
       fillBody();
+      if (mode === "ask" && threads.ask.length === 0) ui.thread.append(el("p", { class: "hint", text: t("askHint") }));
       threads[mode].forEach((entry, index) => {
         ui.thread.append(entryNode(entry));
         if (index === 0 && mode === "insight" && article.pageUrl && insightAnswer()) ui.thread.append(saveBar());
@@ -628,7 +671,12 @@
   }
 
   function entryNode(entry) {
-    if (entry.role === "user") return el("p", { class: "question", text: entry.content });
+    if (entry.role === "user") {
+      const asked = el("p", { class: "question" });
+      if (entry.quote) asked.append(el("span", { class: "quoted", text: entry.quote }));
+      asked.append(entry.content || t("askExplain"));
+      return asked;
+    }
 
     const node = el("div", { class: "answer", "data-state": entry.state });
     if (entry.language) node.lang = entry.language; // 언어마다 줄을 꺾는 방식과 글꼴이 다르다 (panel.css)
@@ -716,10 +764,14 @@
     const thread = threads[mode];
     const streaming = !!ports[mode];
     const ready = !!article && !article.missing;
-    ui.again.textContent = streaming ? t("stop") : article?.missing ? t("reread") : t("regenerate");
-    ui.again.disabled = !article; // 본문을 읽는 중
+    const selected = mode === "ask" && ready ? quote : "";
+    ui.again.textContent = streaming ? t("stop") : article?.missing ? t("reread") : mode === "ask" ? t("askClear") : t("regenerate");
+    ui.again.disabled = !article || (ready && mode === "ask" && thread.length === 0); // 본문을 읽는 중, 비울 대화가 없다
+    ui.quote.hidden = !selected;
+    ui.quoteText.textContent = selected;
+    ui.question.placeholder = selected ? t("askQuotePlaceholder") : t("askPlaceholder");
     ui.copy.disabled = !thread.some((entry) => entry.role === "assistant" && entry.content);
     ui.question.disabled = !ready;
-    ui.ask.disabled = !canAsk() || !ui.question.value.trim();
+    ui.ask.disabled = !canAsk() || !(ui.question.value.trim() || selected);
   }
 })();

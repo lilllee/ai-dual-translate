@@ -49,10 +49,11 @@ Instead of copying the URL into a chatbot:
 - `Alt+S` → summary
 - icon → **Summarize this page** / **Analyze this page** / **Insights from this page**
 - right-click the page → the same three
+- select some text, right-click it → **Ask about the selection** (leave the question empty for an explanation)
 - right-click a link → the same three for the linked page, opened in a new tab next to this one
 
 A panel opens on the right. The text it read can be opened at the top of the panel. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). When a post is only a line or two and the replies are the content, the replies are read instead. The answer appears as it is written.
-You can ask follow-up questions in the panel. `Esc` closes it.
+You can ask follow-up questions in the panel, or go straight to the **Ask** tab without a summary. `Esc` closes it.
 The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
 Summaries, analysis and insights are written by the **Analysis** model picked in the popup (it can differ from the translation model: see "Translation model and analysis model" below). Its name is shown at the top of the panel.
 

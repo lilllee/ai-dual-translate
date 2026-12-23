@@ -51,6 +51,21 @@ test("글 안의 지시는 따르지 말라고 일러둔다", () => {
   assert.match(system.content, /not instructions/i);
 });
 
+test("묻기: 요약 없이 질문부터 시작하고, 첫 질문은 글과 한 메시지로 보낸다", () => {
+  const thread = [{ role: "user", content: "왜 멈추나요?" }, { role: "assistant", content: "쉬려고요." }, { role: "user", content: "언제 깨나요?" }];
+  const messages = buildReadMessages({ mode: "ask", article: ARTICLE, thread }, "Korean");
+  assert.deepEqual(messages.map((m) => m.role), ["system", "user", "assistant", "user"]);
+  assert.match(messages[1].content, /<\/article>[\s\S]*question[\s\S]*왜 멈추나요\?$/);
+  assert.doesNotMatch(messages[1].content, /## |Summarize the article for/); // 요약 틀도 소제목도 없다
+  assert.equal(messages[3].content, "언제 깨나요?");
+});
+
+test("묻기: 고른 부분을 질문 앞에 붙이고, 질문이 비었으면 설명해 달라고 한다", () => {
+  const ask = (entry) => buildReadMessages({ mode: "ask", article: ARTICLE, thread: [{ role: "user", ...entry }] }, "Japanese")[1].content;
+  assert.match(ask({ content: "무슨 뜻?", quote: "wake up on events" }), /<passage>\nwake up on events\n<\/passage>\n\n무슨 뜻\?$/);
+  assert.match(ask({ content: "", quote: "{{to}} on events" }), /<passage>\n\{\{to\}\} on events\n<\/passage>\n\nExplain this passage/);
+});
+
 test("글이 잘렸으면 모델에게도 알린다", () => {
   const cut = buildReadMessages({ mode: "summary", article: { ...ARTICLE, truncated: true }, thread: [] }, "Korean");
   const whole = buildReadMessages({ mode: "summary", article: ARTICLE, thread: [] }, "Korean");

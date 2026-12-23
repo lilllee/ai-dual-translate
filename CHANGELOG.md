@@ -2,6 +2,12 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.13.0 — 2026-12-23
+
+- **Ask tab**: ask about the page without making a summary first.
+- **Ask about the selection**: select text → right-click → ask. The selected part goes with the question; leave the question empty to have it explained.
+- **Fixed**: stopping a follow-up question before the answer began left a question that could not be followed up. The question now goes back to the box.
+
 ## 0.12.0 — 2026-12-23
 
 - **Read a link**: right-click a link → summary, analysis or insights of the linked page. It opens in a new tab next to the current one, so pages that need a login or fill in their text with scripts work too. Before, the menu on a link worked on the page you were already on.
