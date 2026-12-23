@@ -108,7 +108,7 @@
 
   // 소개 글(링크를 올리고 이야기하는 사이트)이 가리키는 원래 글: 글 제목에 걸린, 다른 사이트로 가는 링크.
   //   links: [{ href, text }] (페이지 순서대로), pageTitles: fold 한 페이지 제목들, host: 이 페이지의 호스트
-  // 제목과 똑같은 글자의 링크만 본다: 본문 속의 링크나 "출처" 링크는 무엇을 가리키는지 알 수 없다.
+  // 제목과 똑같은 글자의 링크만 본다: 본문 속의 링크나 "출처" 링크는 무엇을 가리키는지 알 수 없다. 없으면 null.
   function originalLink(links, pageTitles, host) {
     const bare = (name) => name.toLowerCase().replace(/^www\./, "");
     const here = bare(host);
@@ -123,9 +123,9 @@
       } catch {
         continue;
       }
-      if (there !== here && !there.endsWith(`.${here}`) && !here.endsWith(`.${there}`)) return href;
+      if (there !== here && !there.endsWith(`.${here}`) && !here.endsWith(`.${there}`)) return { href, text: text.replace(/\s+/g, " ").trim() };
     }
-    return "";
+    return null;
   }
 
   // ---------- 글쓴이와 발행일 ----------
@@ -383,11 +383,12 @@
       named.find((block) => block.inRoot) ??
       named.reduce((a, b) => (!a || b.text.length > a.text.length ? b : a), null) ??
       blocks.find((block) => block.kind === "heading" && block.level === 1 && block.inRoot);
-    const title = headline?.text || ogTitle || doc.title.trim() || "";
-
+    // 소개 글이면 원래 글로 가는 링크의 글자가 곧 제목이다 (탭 제목에는 사이트 이름이 붙어 있다).
     const links = [...body.querySelectorAll("a[href]")].map((link) => ({ href: link.href, text: link.textContent }));
-    const source = originalLink(links, pageTitles, doc.location.hostname);
-    return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated, source, ...bylineOf(doc) };
+    const original = originalLink(links, pageTitles, doc.location.hostname);
+    const title = original?.text || headline?.text || ogTitle || doc.title.trim() || "";
+
+    return { title, url: doc.location.href, text, chars: text.length, totalChars: full.length, truncated, source: original?.href ?? "", ...bylineOf(doc) };
   }
 
   globalThis.__dualtrArticle = { extract, formatBlocks, truncateText, dominantNode, leadBlocks, withoutCommentSection, originalLink, dayOf, linkedData, pickFrame };

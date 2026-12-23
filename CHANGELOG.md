@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.17.1 — 2026-12-23
+
+- **The title of a link post no longer ends with the site's name** ("… | Board"). It is taken from the link to the original, in the panel, the file name and the note.
+
 ## 0.17.0 — 2026-12-23
 
 - **Read the original too**: on a link post, one button reads the original article as well and makes the summary again from both. The original opens in a background tab for a moment and is closed. Quotes are checked against both texts, and the saved note keeps both.

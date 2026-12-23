@@ -263,7 +263,7 @@ try {
     await command("summarize-page", origin + "/article.html");
     await waitFor("패널", () => page.eval(`!!${PANEL}?.querySelector('[role=tab]')`), 15000).catch(() => {});
     const tabs = await page.eval(`[...${PANEL}.querySelectorAll('[role=tab]')].map((b) => b.textContent).join('|')`);
-    check("읽기 패널이 영어다", tabs === "Summary|Analysis|Insights", tabs);
+    check("읽기 패널이 영어다", tabs === "Summary|Analysis|Insights|Ask", tabs);
 
     const selectedTab = () => page.eval(`(() => {
       const root = ${PANEL};

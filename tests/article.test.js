@@ -158,7 +158,7 @@ test("앞에 본문이 거의 없으면 댓글을 남긴다 (토론이 곧 내�
 test("제목에 걸린, 다른 사이트로 가는 링크가 원래 글이다", () => {
   const titles = ["새 편집기 focus 공개 | 링크모음"];
   const out = { href: "https://blog.example.com/focus", text: " 새 편집기  Focus 공개 " };
-  assert.equal(originalLink([{ href: "https://board.kr/", text: "링크모음" }, out], titles, "board.kr"), out.href);
+  assert.deepEqual(originalLink([{ href: "https://board.kr/", text: "링크모음" }, out], titles, "board.kr"), { href: out.href, text: "새 편집기 Focus 공개" });
   for (const [why, link] of Object.entries({
     "같은 사이트": { ...out, href: "https://board.kr/topic?id=1" },
     "하위 도메인": { ...out, href: "https://m.board.kr/topic?id=1" },
@@ -166,7 +166,7 @@ test("제목에 걸린, 다른 사이트로 가는 링크가 원래 글이다", 
     "다른 글자": { ...out, text: "원문 보기" },
     "http 가 아님": { ...out, href: "javascript:alert(1)" },
     "깨진 주소": { ...out, href: "https://%zz" },
-  })) assert.equal(originalLink([link], titles, "www.board.kr"), "", why);
+  })) assert.equal(originalLink([link], titles, "www.board.kr"), null, why);
 });
 
 // ---------- 글쓴이와 발행일 ----------
