@@ -63,8 +63,8 @@
   // 노트 안의 고정 문구. 화면 문구(i18n.js)가 아니라 노트의 내용이라, 번역할 언어를 따른다: 한국어면 한국어, 그 밖에는 영어.
   // insight, summary, analysis: 그 답이 써 온 소제목 (lib/prompts.js). 옛 버전의 이름도 둔다: 그때 남긴 노트를 덮어쓸 때 옛 정리가 남지 않게.
   const NOTE_LABELS = {
-    English: { keywords: "Keywords", memo: "My note", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"], summary: ["One-line summary", "Key points", "Worth knowing"], analysis: ["Main claim", "How it is supported", "Strengths", "Weak points and gaps", "Takeaway"] },
-    Korean: { keywords: "키워드", memo: "내 메모", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"], summary: ["한 줄 요약", "핵심 내용", "알아둘 점"], analysis: ["핵심 주장", "근거", "강점", "약점과 빈틈", "정리"] },
+    English: { keywords: "Keywords", memo: "My note", asked: "Questions and answers", explain: "Explain this part", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"], summary: ["One-line summary", "Key points", "Worth knowing"], analysis: ["Main claim", "How it is supported", "Strengths", "Weak points and gaps", "Takeaway"] },
+    Korean: { keywords: "키워드", memo: "내 메모", asked: "묻고 답한 것", explain: "이 부분 설명", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"], summary: ["한 줄 요약", "핵심 내용", "알아둘 점"], analysis: ["핵심 주장", "근거", "강점", "약점과 빈틈", "정리"] },
   };
   // 요약과 분석의 첫 소제목: 옛 노트에 이것이 있으면 그 답을 남긴 적이 있는 노트다.
   const NOTE_FIRST = Object.fromEntries(["summary", "analysis"].map((kind) => [kind, Object.values(NOTE_LABELS).map((labels) => labels[kind][0])]));
@@ -257,23 +257,45 @@
     return [...tags.values()];
   }
 
+  // 묻고 답한 것 하나: 질문을 ### 제목으로, 골라서 물은 부분은 인용으로, 그 아래에 답.
+  // 답 안의 제목은 한 단계 낮춘다: "## 원문" 같은 줄이 답에 있으면 다시 남길 때 노트의 절로 잘못 읽는다.
+  function askedPair({ question, quote, answer }, labels) {
+    const said = oneSpace(String(question ?? ""));
+    const heading = said.length > 120 ? `${said.slice(0, 120)}…` : said || labels.explain;
+    let fence = "";
+    const body = sanitizeNoteBody(answer)
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+        if (!fence) fence = mark;
+        else if (mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = "";
+        return fence ? line : line.replace(/^ {0,3}#{1,6}(?=\s)/, "####");
+      })
+      .join("\n");
+    const chosen = oneSpace(String(quote ?? ""));
+    return [sanitizeNoteBody(`### ${heading}`), said.length > 120 ? sanitizeNoteBody(said) : "", chosen ? sanitizeNoteBody(`> ${chosen}`) : "", body].filter(Boolean).join("\n\n");
+  }
+
   // 노트 전체. 키워드는 머리말의 tags 에 쓴다 (Obsidian 의 태그 창·검색·그래프가 바로 읽는다).
   // 정리와 원문은 따로 다듬는다: 각자 끝에서 코드 블록이 닫히므로 서로 새지 않는다.
   //   memo: 사용자가 적은 메모. 맨 앞에 둔다 (나중에 다시 열었을 때 내 생각이 먼저 보이게).
   //         메모도 다듬는다: 패널은 웹 페이지 안에 있어서, 메모 칸의 글도 그 페이지가 바꿔 놓을 수 있다.
   //   related: 전에 읽은 관련 글 [{ file, shared }] (relatedNotes 가 고른 것). 정리와 원문 사이에 링크로 적는다.
   //            이 링크는 우리가 폴더의 파일 이름으로 만든 것이라 다듬지 않는다 (다듬으면 링크가 글자가 된다).
+  //   asked: 묻고 답한 것 [{ question, quote, answer }] (남기기로 골랐을 때만)
   //   previous: 덮어쓸 노트의 글 (새 노트면 ""). 사용자가 적은 것을 여기서 옮겨 온다. 그 글은 다듬지 않는다:
   //             이미 그 폴더에 있던 사용자의 글이고, 다듬으면 직접 건 [[링크]]가 글자가 된다.
   //   title: 글의 제목 전체 (파일 이름의 제목은 80자에서 잘리고 못 쓰는 글자가 빠진다), author·published: 글쓴이와 발행일 (모르면 "")
   //   source: 소개 글이 가리키는 원래 글의 주소 (없으면 "")
-  function buildNote({ url, title = "", author = "", published = "", source = "", saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
+  function buildNote({ url, title = "", author = "", published = "", source = "", saved, keywords = [], insight = "", asked = [], text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
     const labels = noteLabels(languageName);
     const count = (n) => Number(n ?? 0).toLocaleString("en-US");
     const notice = truncated ? labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)) : "";
     const kept = keepFromNote(previous, {
       memo: sanitizeNoteBody(memo).trim(),
       insight: sanitizeNoteBody(insight).trim(),
+      asked: asked.map((pair) => askedPair(pair, labels)),
       original: [notice, sanitizeNoteBody(text)].filter(Boolean).join("\n\n"),
     });
     const known = new Set(kept.tags.map(lower));
@@ -305,8 +327,9 @@
     lines.push(...kept.properties, "---");
     if (kept.top) lines.push(kept.top, "");
     if (kept.memo) lines.push(`## ${labels.memo}`, "", kept.memo, "");
-    lines.push(kept.insight, "");
+    if (kept.insight) lines.push(kept.insight, "");
     for (const section of kept.sections) lines.push(section, "");
+    if (kept.asked) lines.push(`## ${labels.asked}`, "", kept.asked, "");
     if (links.length + kept.links.length > 0) lines.push(`## ${labels.related}`, "", ...links, ...kept.links, "");
     lines.push(`## ${labels.original}`, "", kept.original, "");
     return lines.join("\n");
@@ -374,9 +397,9 @@
     });
   }
 
-  // memo, insight, original: 새로 쓸 것 (다듬은 글). 옛 노트와 합친 것을 돌려준다.
-  function keepFromNote(previous, { memo, insight, original }) {
-    const kept = { saved: "", tags: [], properties: [], top: "", memo, insight, sections: [], links: [], original };
+  // memo, insight, asked, original: 새로 쓸 것 (다듬은 글). 옛 노트와 합친 것을 돌려준다.
+  function keepFromNote(previous, { memo, insight, asked, original }) {
+    const kept = { saved: "", tags: [], properties: [], top: "", memo, insight, asked: asked.join("\n\n"), sections: [], links: [], original };
     const lines = String(previous ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
     const end = lines[0]?.trimEnd() === "---" ? lines.findIndex((line, i) => i > 0 && line.trimEnd() === "---") : -1;
     if (end < 0) return kept;
@@ -403,6 +426,10 @@
     if (oldMemo.includes(memo)) kept.memo = oldMemo;
     else if (!memo.includes(oldMemo)) kept.memo = `${oldMemo}\n\n${memo}`;
 
+    // 묻고 답한 것은 쌓인다: 옛것을 그대로 두고, 아직 없는 것만 뒤에 붙인다.
+    const oldAsked = mine.filter((section) => labelsOf("asked").includes(section.title)).map(bodyOf).filter(Boolean).join("\n\n");
+    kept.asked = [oldAsked, ...asked.filter((pair) => !holds(oldAsked, pair))].filter(Boolean).join("\n\n");
+
     const fresh = splitSections(insight);
     kept.insight = fresh
       .map((section) => {
@@ -420,7 +447,7 @@
     const wasSaved = (kind) => kind === "insight" || mine.some((section) => NOTE_FIRST[kind].includes(section.title));
     const replaced = Object.keys(kinds).filter((kind) => kinds[kind].some((title) => made.has(title)) && wasSaved(kind)).flatMap((kind) => kinds[kind]);
     const once = new Set(replaced); // 한 번씩만 바꿀 이름
-    const always = new Set([...labelsOf("memo"), ...labelsOf("related"), ...[...made].filter((title) => !known.has(title))]);
+    const always = new Set([...labelsOf("memo"), ...labelsOf("asked"), ...labelsOf("related"), ...[...made].filter((title) => !known.has(title))]);
     kept.sections = mine.slice(1).filter((section) => !always.has(section.title) && !once.delete(section.title)).map(wholeOf);
     kept.links = mine
       .filter((section) => labelsOf("related").includes(section.title))

@@ -381,16 +381,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // 글 하나를 사용자가 고른 폴더에 노트로 남긴다: 폴더 훑기 → 키워드 묻기 → 쓰기 (lib/vault.js).
 // 쓰는 곳이 여기(service worker)인 까닭: 폴더 권한은 확장의 것이라, 웹 페이지 안의 패널은 쓸 수 없다.
-async function saveNote({ url, article, insight, memo, overwrite }) {
+async function saveNote({ url, article, insight, asked: pairs, memo, overwrite }) {
   try {
     const root = await getVaultHandle();
     if (!root) return { ok: false, code: "NO_FOLDER" };
     // 권한을 묻는 물음은 여기서 띄울 수 없다: 설정 화면에서 사용자가 눌러야 한다.
     if ((await permissionOf(root)) !== "granted") return { ok: false, code: "NEEDS_PERMISSION" };
     const settings = await loadSettings();
+    const asked = Array.isArray(pairs) ? pairs : [];
+    const material = insight || asked.map(({ question, answer }) => `${question}\n${answer}`).join("\n\n"); // 묻기만 하고 남길 때
     // 키워드는 그때 고른 분석 모델로 묻는다. 모델을 고르지 않았으면 여기서 던지고, 노트는 키워드 없이 남는다.
     const askKeywords = (existing) =>
-      chat(buildKeywordMessages({ title: article.title, insight, existing }), {
+      chat(buildKeywordMessages({ title: article.title, insight: material, existing }), {
         ...resolveReadService(settings),
         requestTimeoutMs: CONFIG.reader.keywordTimeoutMs,
       });
@@ -400,6 +402,7 @@ async function saveNote({ url, article, insight, memo, overwrite }) {
       url,
       article,
       insight,
+      asked,
       memo: typeof memo === "string" ? memo : "",
       languageName: targetLanguageOf(settings).name,
       overwrite: !!overwrite,

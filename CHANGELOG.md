@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.19.0 — 2026-12-23
+
+- **Questions and answers can go into the note.** A checkbox appears once you have asked something about the page: on in the Ask tab, off in the others. Each save adds the new ones after the old. The Ask tab can also save them on their own, without a summary.
+
 ## 0.18.0 — 2026-12-23
 
 - **Save from any tab**: a summary or an analysis can be saved to Obsidian too, not only the insights. Every answer made for the page goes into the note (insights, summary, analysis). Saving again replaces only the kinds you made this time, and a section of your own is kept even if it has the same name as one of ours.

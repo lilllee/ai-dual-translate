@@ -88,6 +88,8 @@ tags:
 > A sentence copied from the article
 >
 > (its translation)
+## Questions and answers
+(only if you chose to save them)
 ## Related
 - [[2026-11-20 Something you read before]] (LLM)
 ## Original
@@ -107,7 +109,8 @@ Once, at the start:
 - **Related notes**: up to three notes in that folder that share tags with this one are written under `## Related` as `[[links]]`, so articles connect directly in Obsidian's graph and backlinks. The panel lists them after saving, and a title opens that article's original page in a new tab. They are picked by most shared tags, then rarer tags, then newer notes, without another model call. A single shared tag links two notes only when that tag is rare in the folder.
 - **Ask your saved notes**: icon → **Ask your saved notes**, or the panel's **Ask** tab → **Notes you saved**. It reads your own lines, the insights and the sections you added from the notes in the subfolder (not the article text), answers, and links the articles it used. With a very large number of notes it reads the most recent ones that fit and says how many. The answer is not saved.
 - **A line of your own**: type in the box above the buttons and it goes to the top of the note (`## My note`). It is optional. It is cleaned like the rest (see below), so links and tags typed there stay plain text.
-- Saving the same article again asks before overwriting. Tracking tags in the address (`utm_…`, `fbclid` and the like) do not make it a different article. Overwriting keeps the first saved date, your tags and properties, **My note**, sections you made (`#` or `##`) and what you wrote after the article. Edits inside the generated sections or the article text are replaced when those change.
+- **Save the questions and answers too**: once you have asked something about the page, a checkbox appears above the buttons. With it on, the questions and answers go under `## Questions and answers`, and each later save adds the new ones at the end. It is on in the Ask tab and off in the others. From the Ask tab you can save just those, without a summary.
+- Saving the same article again asks before overwriting. Tracking tags in the address (`utm_…`, `fbclid` and the like) do not make it a different article. Overwriting keeps the first saved date, your tags and properties, **My note**, the questions and answers, sections you made (`#` or `##`) and what you wrote after the article. Edits inside the generated sections or the article text are replaced when those change.
 - Text that goes into a note is cleaned: images, embeds, HTML and links that are not `http(s)` are made to show as plain text (a `\` is put in front), and code blocks lose their language tag. Opening a note should not load or run anything.
 - `#tags` and `- [ ]` inside the article are kept as plain text too, so someone else's tags and to-dos do not end up in your lists.
 

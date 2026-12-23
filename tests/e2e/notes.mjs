@@ -102,6 +102,11 @@ try {
   const ROOT = "document.querySelector('.dualtr-panel-host')?.shadowRoot";
   const reader = (page) => {
     const q = (expr) => page.eval(`(() => { const root = ${ROOT}; if (!root) return null; return ${expr}; })()`);
+    const ask = async (scope, question) => {
+      await q(`(root.querySelector('[data-mode=ask]').click(), root.querySelector('[data-scope=${scope}]').click(), true)`);
+      await q(`((box) => { box.value = ${JSON.stringify(question)}; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })(root.querySelector(".ask textarea"))`);
+      await q("(root.querySelector('.ask button').click(), true)");
+    };
     return {
       q,
       isOpen: () => page.eval(`!!${ROOT}`),
@@ -109,12 +114,9 @@ try {
       headings: () => q("[...root.querySelectorAll('.answer h3')].map((h) => h.textContent)"),
       click: (selector) => q(`(root.querySelector(${JSON.stringify(selector)}).click(), true)`),
       text: (selector) => q(`root.querySelector(${JSON.stringify(selector)})?.innerText ?? null`),
-      // 전에 읽은 글에 묻는다.
-      askNotes: async (question) => {
-        await q("(root.querySelector('[data-mode=ask]').click(), root.querySelector('[data-scope=notes]').click(), true)");
-        await q(`((box) => { box.value = ${JSON.stringify(question)}; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })(root.querySelector(".ask textarea"))`);
-        await q("(root.querySelector('.ask button').click(), true)");
-      },
+      // 묻기 탭에서 묻는다: 전에 읽은 글에 | 이 글에
+      askNotes: (question) => ask("notes", question),
+      askPage: (question) => ask("ask", question),
       // 메모 칸에 글을 넣는다 (사람이 친 것처럼 input 이벤트까지).
       memo: (text) => q(`((box) => { box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })(root.querySelector(".memo"))`),
       done: () =>
@@ -327,6 +329,20 @@ try {
   const noteT = fileT ? await vault.read(FOLDER, fileT) : "";
   check("소개 글의 노트에 원래 글의 주소가 있다 (꼬리표는 뗀다)", noteT.startsWith(`---\ntitle: "기존 편집기는 사라지고 있다"\nurl: "${urlT}"\nsource: "https://editor.example.com/blog/focus"\nsaved: ${today}\n`) && !noteT.includes("REPLYMARK"), noteT.slice(0, 200));
   check("요약 탭에서 남기면 받아 둔 인사이트와 요약이 함께 들어간다", noteT.includes("---\n## 한 줄\n") && noteT.includes("\n\n## 한 줄 요약\n\n가짜 요약.\n\n") && noteT.split("## 원문").length === 2, noteT.slice(0, 700));
+  check("묻고 답한 것이 없으면 그것을 남길지 묻는 칸도 없다", (await rt.q("!!root.querySelector('.keepasked')")) === false);
+  await rt.askPage("왜 사라지지?");
+  await rt.done();
+  await waitFor("묻기 탭의 단추 줄", () => rt.q("!!root.querySelector('.savebar')"), 5000).catch(() => {});
+  check("묻기 탭에서도 남길 수 있고, 묻고 답한 것을 남기는 쪽이 켜져 있다", (await rt.q("root.querySelector('.keepasked')?.checked ?? null")) === true && (await rt.text(".askedchoice")) === "묻고 답한 것도 남기기 (1개)" && (await rt.q("!!root.querySelector('.share')")) === false, String(await rt.text(".savebar")));
+  await rt.click("[data-mode=insight]");
+  check("정리 탭에서는 꺼져 있다", (await rt.q("root.querySelector('.keepasked')?.checked ?? null")) === false);
+  await rt.click("[data-mode=ask]");
+  await rt.click(".save");
+  await waitFor("덮어쓸지 묻기", () => rt.q("!!root.querySelector('.saveaction')"), 10000).catch(() => {});
+  await rt.click(".saveaction");
+  await waitState(rt, "남겼습니다");
+  const noteT2 = fileT ? await vault.read(FOLDER, fileT) : "";
+  check("묻고 답한 것이 정리 뒤, 원문 앞에 들어간다", noteT2.includes("\n\n## 묻고 답한 것\n\n### 왜 사라지지?\n\n#### 한 줄 요약\n\n가짜 요약.\n\n") && noteT2.indexOf("## 묻고 답한 것") > noteT2.indexOf("\n## 한 줄 요약") && noteT2.indexOf("## 묻고 답한 것") < noteT2.indexOf("\n## 원문") && noteT2.split("\n## 한 줄\n").length === 2, noteT2.slice(0, 900));
   await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
   await board.close();
 

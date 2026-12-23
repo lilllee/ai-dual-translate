@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MEMO_TITLES, buildNotesMessages, buildReadMessages } from "../lib/prompts.js";
+import { NOTE_TITLES, buildNotesMessages, buildReadMessages } from "../lib/prompts.js";
 import "../content/notes.js";
 import { chat } from "../lib/ai-client.js";
 
@@ -90,7 +90,10 @@ test("전에 읽은 글에 묻기: 노트에 번호를 붙여 보내고, 그 번
   assert.ok(messages[1].content.includes('<note number="1">\nTitle: 첫 글\nSaved: 2026-12-04\nTags: LLM\n\n## 한 줄\n{{to}} 요점.\n</note>'), messages[1].content);
   assert.ok(messages[1].content.includes('<note number="2">\nTitle: 둘째 글\nSaved: 2026-12-01\n\n## 한 줄'), messages[1].content);
   assert.match(messages[1].content, /question:\n뭐였지\?$/);
-  for (const [name, { memo }] of Object.entries(MEMO_TITLES)) assert.equal(globalThis.__dualtrNotes.noteLabels(name).memo, memo);
+  for (const [name, { memo, asked }] of Object.entries(NOTE_TITLES)) {
+    const labels = globalThis.__dualtrNotes.noteLabels(name);
+    assert.deepEqual([labels.memo, labels.asked], [memo, asked]);
+  }
 });
 
 test("원래 글을 이어 붙였으면 두 부분임을 알린다", () => {

@@ -31,6 +31,7 @@
   const MEMO_MAX = 1000;
   let originState = "idle"; // 원래 글 읽기: "idle" | "reading" | "failed"
   let askScope = "ask"; // 묻기 탭에서 마지막으로 고른 쪽 ("ask" 이 글 | "notes" 전에 읽은 글)
+  let keepAsked = null; // 묻고 답한 것도 노트에 남길지. null 이면 아직 고르지 않았다: 묻기 탭에서는 남기고, 정리 탭에서는 남기지 않는다
   let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
   const pdfView = location.origin + location.pathname === chrome.runtime.getURL("pdf/reader.html");
@@ -100,6 +101,7 @@
     threads = { ...perMode(() => []), notes: threads.notes };
     note = { state: "idle" };
     memo = "";
+    keepAsked = null;
     quote = "";
     originState = "idle";
   }
@@ -361,9 +363,10 @@
       // 오류로 끊긴 답도 가린다: 온 데까지는 화면에 남고 복사할 수 있다.
       if (target === "insight" && thread[0] === entry && entry.content && article?.text) entry.content = keepRealQuotes(entry.content, article.text);
       // 새로 받은 정리는 아직 노트에 없다: "남겼습니다"를 그대로 두면 이것까지 남은 줄 안다.
-      if (state === "done" && thread[0] === entry && !asks(target) && note.state !== "saving") {
-        note = { state: "idle" };
-        drawSaveBar();
+      if (state === "done" && target !== "notes") {
+        const unsaved = (thread[0] === entry && !asks(target)) || keepsAsked();
+        if (unsaved && note.state !== "saving") note = { state: "idle" };
+        drawSaveBar(); // "묻고 답한 것도" 칸의 수도 바뀐다
       }
       // 다 쓴 글로 한 번 더 바꾼 뒤에 그린다 (쓰는 중에는 닫히지 않은 강조를 닫아서 보여 줬다).
       const redraw = () => target === mode && draw();
@@ -525,9 +528,23 @@
   // 노트에 남길 정리: 지금까지 받아 둔 첫 답을 모두. 나중에 다시 볼 것(인사이트)을 앞에 둔다.
   const answersToSave = () => ["insight", "summary", "analysis"].map(firstAnswer).filter(Boolean).join("\n\n");
 
+  // 이 글에 묻고 답한 것 (다 온 답만): 정리 아래에서 이어 물은 것과 묻기 탭에서 물은 것.
+  const askedPairs = () =>
+    ["insight", "summary", "analysis", "ask"].flatMap((key) =>
+      threads[key].flatMap((said, index, all) => {
+        const answer = all[index + 1];
+        return said.role === "user" && answer?.state === "done" && answer.content ? [{ question: said.content, quote: said.quote ?? "", answer: answer.content }] : [];
+      }),
+    );
+  const keepsAsked = () => askedPairs().length > 0 && (keepAsked ?? mode === "ask");
+  const canSave = () => !!answersToSave() || keepsAsked();
+
+  // 묻기 탭: 답을 하나라도 받았고 쓰는 중이 아닐 때. 고른 글만으로 물은 페이지는 본문이 없으므로 노트로 남기지 않는다.
+  const askBarReady = () => mode === "ask" && !!article.pageUrl && !article.fromQuote && threads.ask.at(-1)?.state === "done" && threads.ask.length > 1;
+
   function saveBar() {
     const save = el("button", { type: "button", class: "save primary", text: t("noteSave") });
-    save.disabled = note.state === "saving"; // 두 번 눌러도 요청은 하나
+    save.disabled = note.state === "saving" || !canSave(); // 두 번 눌러도 요청은 하나
     save.addEventListener("click", () => saveNote(false));
     const share = el("button", { type: "button", class: "share", text: t("shareCopy") });
     share.addEventListener("click", () => copyShare(share));
@@ -539,7 +556,8 @@
       "div",
       { class: "savebar" },
       box,
-      el("div", { class: "saveactions" }, save, share),
+      askedChoice(),
+      el("div", { class: "saveactions" }, save, mode === "ask" ? "" : share),
       el("p", { class: "savestate", role: "status", text: noteStatus() }),
     );
     if (note.state === "saved" && note.related.length > 0) bar.append(relatedList());
@@ -550,6 +568,19 @@
       bar.append(button);
     }
     return bar;
+  }
+
+  // "묻고 답한 것도 남기기" 칸. 묻고 답한 것이 없으면 보이지 않는다.
+  function askedChoice() {
+    const count = askedPairs().length;
+    if (count === 0) return "";
+    const check = el("input", { type: "checkbox", class: "keepasked" });
+    check.checked = keepsAsked();
+    check.addEventListener("change", () => {
+      keepAsked = check.checked;
+      ui.thread.querySelector(".savebar .save").disabled = note.state === "saving" || !canSave();
+    });
+    return el("label", { class: "askedchoice" }, check, t("noteAsked", { count }));
   }
 
   // 방금 남긴 글과 태그가 겹치는, 전에 읽은 글. 누르면 그 글의 원문이 새 탭에 열린다 (잊고 있던 글을 다시 보게).
@@ -614,7 +645,7 @@
   }
 
   function drawSaveBar() {
-    if (asks(mode)) return;
+    if (mode === "notes") return;
     const typing = memoCursor();
     ui?.thread.querySelector(".savebar")?.replaceWith(saveBar());
     restoreMemoCursor(typing);
@@ -635,13 +666,14 @@
 
   async function saveNote(overwrite) {
     const insight = answersToSave();
-    if (note.state === "saving" || !insight || !article) return;
+    if (note.state === "saving" || !article || !canSave()) return;
+    const asked = keepsAsked() ? askedPairs() : [];
     const mine = (note = { state: "saving" });
     drawSaveBar();
     // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
     const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
     const { title, text, truncated, chars, totalChars, pageUrl, source, author, published } = article;
-    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published }, insight, memo, overwrite });
+    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published }, insight, asked, memo, overwrite });
     clearInterval(heartbeat);
     if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
     if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed, related: result.related ?? [] };
@@ -745,6 +777,7 @@
         ui.thread.append(entryNode(entry));
         if (index === 0 && !asks(mode) && article.pageUrl && firstAnswer(mode)) ui.thread.append(saveBar());
       });
+      if (askBarReady()) ui.thread.append(saveBar());
     }
     restoreMemoCursor(typing);
     ui.scroll.scrollTop = readingAt;

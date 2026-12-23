@@ -370,6 +370,31 @@ test("다시 남기기: 분석의 소제목과 이름이 같아도 직접 만든
   assert.ok(third.includes("둘") && !third.includes("## 핵심 주장\n하나") && third.includes(own), third);
   assert.equal(third.split("모델의 정리").length, 2, third);
 });
+test("묻고 답한 것: 정리 뒤에 질문을 제목으로 적고, 답 안의 제목은 낮춘다", () => {
+  const asked = [
+    { question: "왜\n그런가?", quote: "", answer: "## 원문\n답 하나\n```\n# 주석\n```" },
+    { question: "", quote: "고른 [[부분]]", answer: "답 둘" },
+    { question: "가".repeat(130), quote: "", answer: "답 셋" },
+  ];
+  const note = again("", { asked, related: [{ file: "A.md", shared: ["LLM"] }] });
+  assert.ok(note.includes("## 한 줄\n새 요점.\n\n## 묻고 답한 것\n\n### 왜 그런가?\n\n#### 원문\n답 하나\n```\n# 주석\n```\n\n### 이 부분 설명\n\n> 고른 "), note);
+  assert.ok(!note.includes("[[부분]]"), note);
+  assert.ok(note.includes(`### ${"가".repeat(120)}…\n\n${"가".repeat(130)}\n\n답 셋\n\n## 관련 글`), note);
+  assert.equal(note.split("\n## 원문\n").length, 2);
+  assert.ok(!again("", {}).includes("묻고 답한 것"));
+});
+test("묻고 답한 것: 다시 남기면 쌓이고, 남기지 않기로 해도 옛것은 남는다", () => {
+  const one = { question: "하나?", quote: "", answer: "답 하나" };
+  const two = { question: "둘?", quote: "", answer: "답 둘" };
+  const first = again("", { asked: [one] });
+  assert.equal(again(first, { asked: [one] }), first);
+  assert.equal(again(first, {}), first);
+  const both = again(first.replace("답 하나", "답 하나\n\n내가 덧붙임"), { asked: [one, two] });
+  assert.ok(both.includes("### 하나?\n\n답 하나\n\n내가 덧붙임\n\n### 둘?\n\n답 둘\n\n## 원문"), both);
+  const onlyAsked = again(first, { insight: "", asked: [two] }); // 정리 없이 묻기만 하고 남길 때
+  assert.ok(onlyAsked.includes("## 한 줄\n새 요점.\n\n## 묻고 답한 것\n\n### 하나?\n\n답 하나\n\n### 둘?\n\n답 둘\n\n## 원문"), onlyAsked);
+  assert.ok(again("", { insight: "", asked: [two] }).includes("---\n## 묻고 답한 것\n\n### 둘?"));
+});
 test("다시 남기기: 우리가 채우는 속성을 사용자가 고쳤으면 그대로 두고, 비워 뒀거나 없으면 채운다", () => {
   const source = "https://blog.example.com/focus";
   const first = again("", { source });
