@@ -229,10 +229,15 @@ content/i18n.js      화면 문구 (한국어·영어)
 lib/ai-client.js     chat/completions 호출
 lib/prompts.js       프롬프트
 lib/render.js        답(Markdown) → HTML
-lib/settings.js      서버 목록, 번역·분석 모델, 언어
+lib/settings.js      서버 목록, 번역·분석 모델, 언어, 항상 번역할 사이트
+lib/glossary.js      용어집
+lib/cache.js         번역문과 첫 답 기억하기 (브라우저를 닫을 때까지)
+lib/limiter.js       서버마다 동시 요청 수 지키기
+lib/stray.js         답에 섞인 다른 나라 말 고치기
 lib/vault.js         고른 폴더에 노트 읽고 쓰기
 popup/  options/     화면
 pdf/                 PDF 읽기 화면과 페이지별 본문 추출
+side/                웹 글을 사이드 패널에서 읽는 화면
 vendor/words/        @pierre/words 코어 (Markdown 변환기, WASM)
 _locales/            브라우저가 읽는 이름·설명
 ```

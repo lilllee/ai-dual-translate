@@ -229,10 +229,15 @@ lib/ai-client.js     chat/completions
 lib/prompts.js       prompts
 lib/cache.js         remembers translations and answers until the browser closes
 lib/render.js        answer (Markdown) → HTML
-lib/settings.js      servers, translation and analysis models, language
+lib/settings.js      servers, translation and analysis models, language, sites to always translate
+lib/glossary.js      the glossary
+lib/cache.js         remembers translations and first answers until the browser closes
+lib/limiter.js       keeps to the number of simultaneous requests per server
+lib/stray.js         repairs foreign words that slip into an answer
 lib/vault.js         reads and writes notes in the chosen folder
 popup/  options/     screens
 pdf/                 PDF reading screen and page text extraction
+side/                reads web articles in the side panel
 vendor/words/        @pierre/words core (Markdown renderer, WASM)
 _locales/            name and description for the browser
 ```
