@@ -1,6 +1,7 @@
 // 아이콘을 누르면 뜨는 화면: 이 탭의 번역을 켜고 끄고, 번역 모델과 분석 모델을 고른다.
 import { fetchModels, loadSettings, saveSettings } from "../lib/settings.js";
 import { currentPdfUrl, openPdfReader } from "../lib/pdf-tab.js";
+import { openSideReader } from "../lib/side-tab.js";
 import "../content/i18n.js"; // 화면 문구
 
 const { t, localize } = globalThis.__dualtrI18n;
@@ -70,7 +71,11 @@ redoButton.addEventListener("click", () => {
 // 지금 보는 글의 요약·분석·인사이트: 페이지 오른쪽에 읽기 패널이 열린다. 팝업은 닫는다.
 for (const mode of ["summary", "analysis", "insight", "notes"]) {
   document.querySelector(`#${mode}`).addEventListener("click", async () => {
-    const opened = pdf ? await openPdfReader(tabId, mode, pdf) : await chrome.runtime.sendMessage({ type: "dualtr:openReader", tabId, mode });
+    // 사이드 패널은 단추를 누른 이 화면에서 열어야 한다: background 에 넘기면 사용자가 누른 것으로 쳐 주지 않는다.
+    const side = !pdf && (settings ?? (await loadSettings())).panelPlace === "side";
+    const opened = pdf
+      ? await openPdfReader(tabId, mode, pdf)
+      : (side && (await openSideReader(tabId, mode))) || (await chrome.runtime.sendMessage({ type: "dualtr:openReader", tabId, mode }));
     if (opened) window.close();
     else {
       note.hidden = false;

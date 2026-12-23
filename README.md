@@ -54,6 +54,7 @@ Instead of copying the URL into a chatbot:
 
 A panel opens on the right. The text it read can be opened at the top of the panel. Only the article text is sent (no menus, sidebars or comments; articles inside an iframe work too). When a post is only a line or two and the replies are the content, the replies are read instead. The answer appears as it is written.
 You can ask follow-up questions in the panel, or go straight to the **Ask** tab without a summary. `Esc` closes it.
+If you would rather not have the panel cover the article, choose **In the browser's side panel** under **Reading panel** in the settings. It opens beside the page and keeps the answer when the tab moves on (**Read this page** reads the new one). If the browser refuses to open the side panel, the panel opens on the page.
 The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
 Summaries, analysis and insights are written by the **Analysis** model picked in the popup (it can differ from the translation model: see "Translation model and analysis model" below). Its name is shown at the top of the panel.
 
@@ -198,7 +199,7 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - Page reading is unavailable on `chrome://` pages and the extension store. PDFs support reading and analysis. Inline paragraph translation is available on web pages.
 - The article finder is rule-based. On list pages and portals it can pick the wrong block.
 - Very long articles are cut at 120,000 characters (`reader.maxChars` in `lib/config.js`).
-- The panel covers 420px of the page.
+- The panel covers 420px of the page (the settings can move it to the side panel). For a link opened from the context menu, the browser may refuse the side panel because it had to wait for the new tab; the panel then opens on the page.
 - Folder access that survives a browser restart needs Chrome / Edge 122. Below that, saving works only while the settings tab is open.
 - Code blocks in a note have no language tag (no syntax highlighting). A code block that was inside a list is moved out of it.
 - In Obsidian's editing view a note shows backslashes such as `\<`, `\$`, `\#`. They do not show in reading view.
@@ -238,6 +239,7 @@ No build step, no npm dependencies.
 npm test               # unit. needs only node 22+
 npm run test:e2e:setup # real browser, fake model: first run, settings page, languages
 npm run test:e2e:pdf   # signed-in, local and blob PDF tabs, Korean text and empty pages
+npm run test:e2e:side  # real browser, fake model: reading in the side panel
 npm run test:e2e:notes # real browser, fake model: insights, saving to Obsidian (writes to a virtual folder)
 npm run test:e2e       # real browser + real model. needs config.local.json
 npm run test:e2e:long  # a model that answers late (about a minute)

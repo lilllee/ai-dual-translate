@@ -493,6 +493,11 @@ test("노트를 둘 하위 폴더 이름: 기본값은 화면 언어를 따른�
   assert.equal(defaultNotesFolder("en-US"), "Reading");
   assert.equal(defaultNotesFolder(undefined), "Reading");
 });
+test("읽기 패널은 고르지 않으면 페이지 위에 뜬다", () => {
+  assert.equal(normalizeSettings({}).panelPlace, "page");
+  assert.equal(normalizeSettings({ panelPlace: "side" }).panelPlace, "side");
+  assert.equal(normalizeSettings({ panelPlace: "left" }).panelPlace, "page");
+});
 test("하위 폴더 이름은 한 단계 이름으로 정리하고, 비면 기본값", () => {
   assert.equal(cleanFolderName("  읽은/글:모음. ", "x"), "읽은글모음");
   assert.equal(cleanFolderName("../..", "x"), "x");

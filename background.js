@@ -4,6 +4,7 @@
 // 아이콘을 누르면 팝업(popup/)이 뜬다: 거기서 켜고 끄고, 번역 모델과 분석 모델을 고른다. 단축키는 팝업 없이 바로 켜고 끈다.
 import { CONFIG } from "./lib/config.js";
 import { currentPdfUrl, openPdfReader, pdfRequestKey } from "./lib/pdf-tab.js";
+import { openSideReader } from "./lib/side-tab.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
 import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { createLimiter } from "./lib/limiter.js";
@@ -79,8 +80,11 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 // quote: 그 글에서 선택한 부분 (선택한 부분을 물을 때만)
 async function readTab(tab, mode, quote = "") {
-  const url = await currentPdfUrl(tab);
-  return url ? openPdfReader(tab.id, mode, url, quote) : openReader(tab.id, mode, quote);
+  // 사이드 패널은 누른 직후에만 열 수 있으므로 기다리는 일은 한꺼번에 한다.
+  const [url, settings] = await Promise.all([currentPdfUrl(tab), loadSettings().catch(() => null)]);
+  if (url) return openPdfReader(tab.id, mode, url, quote);
+  if (settings?.panelPlace === "side" && (await openSideReader(tab.id, mode, quote))) return true;
+  return openReader(tab.id, mode, quote);
 }
 
 // 링크의 글: 바로 옆 새 탭에 열고, 읽을 수 있게 되면 그 탭에 패널을 띄운다.
@@ -308,7 +312,7 @@ async function translate(texts, { title, tab } = {}) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  const tabId = sender.tab?.id;
+  const tabId = sender.tab ? sender.tab.id : message?.tabId; // 사이드 패널에서 온 것은 어느 탭의 글인지 적혀 있다
   switch (message?.type) {
     case "dualtr:getConfig":
       Promise.all([cssText, panelCssText, loadSettings()])
@@ -327,11 +331,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "dualtr:extractArticle": // 읽기 패널이 본문을 달라고 한다
       if (!tabId) break;
-      extractArticle(tabId).then(sendResponse);
+      // 사이드 패널에서 읽을 때: 확장을 새로고침하기 전에 열려 있던 탭에는 본문을 뽑는 스크립트가 없다
+      (sender.tab ? Promise.resolve() : tabState(tabId).then((state) => state || inject(tabId)))
+        .then(() => extractArticle(tabId))
+        .then(sendResponse);
       return true;
 
     case "dualtr:readOriginal": // 소개 글의 패널에서 '원래 글까지 읽기'
-      readOriginal(message.url, sender.tab).then(sendResponse, () => sendResponse(null));
+      chrome.tabs.get(tabId).then((tab) => readOriginal(message.url, tab)).then(sendResponse, () => sendResponse(null));
       return true;
 
     case "dualtr:translate":
@@ -400,7 +407,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case "dualtr:showQuote": // 패널의 인용에서 '원문에서 보기'
-      showQuote(sender.tab?.id, message.quote).then(sendResponse, () => sendResponse(false));
+      showQuote(tabId, message.quote).then(sendResponse, () => sendResponse(false));
       return true;
 
     case "dualtr:findSaved": // 패널을 열 때: 이미 남긴 글인지

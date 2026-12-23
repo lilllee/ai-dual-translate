@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.25.0 — 2026-12-23
+
+- **Web articles can be read in the browser's side panel.** Choose it under **Reading panel** in the settings; the default is still a panel on the page. The side panel keeps the answer when the tab moves to another page and offers to read the new one.
+
 ## 0.24.0 — 2026-12-23
 
 - **Foreign words that slip into an answer are repaired.** Small models sometimes drop a Chinese or Vietnamese word into a Korean summary. After an answer arrives, pieces with letters that belong neither to the target language nor to the article are rewritten by one short extra request. Quotes and code are left alone.

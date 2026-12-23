@@ -10,6 +10,7 @@ const list = document.querySelector("#servers");
 const template = document.querySelector("#server-template");
 const saved = document.querySelector("#saved");
 const language = document.querySelector("#language");
+const panelPlace = document.querySelector("#panel-place");
 const notesFolder = document.querySelector("#notes-folder");
 const vault = {
   name: document.querySelector("#vault-name"),
@@ -76,6 +77,7 @@ async function renderVault() {
 
 function render() {
   language.value = settings.targetLanguage;
+  panelPlace.value = settings.panelPlace;
   notesFolder.value = settings.notesFolder;
   list.textContent = "";
   settings.servers.forEach(addCard);
@@ -238,7 +240,7 @@ async function save() {
     say(t("urlInvalid"), true);
     return;
   }
-  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, notesFolder: notesFolder.value });
+  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, panelPlace: panelPlace.value, notesFolder: notesFolder.value });
   render(); // 정리된 값(공백 제거 등)으로 다시 보여 준다
   say(t("saved"));
 }

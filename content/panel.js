@@ -6,7 +6,7 @@
   globalThis.__dualtrPanelLoaded = true;
 
   const { t } = globalThis.__dualtrI18n;
-  const { shareText, keepRealQuotes, citedNumbers, quoteLink } = globalThis.__dualtrNotes;
+  const { shareText, keepRealQuotes, citedNumbers, quoteLink, noteKey } = globalThis.__dualtrNotes;
   const MODES = { summary: t("tabSummary"), analysis: t("tabAnalysis"), insight: t("tabInsight"), ask: t("tabAsk") };
   // "notes"(전에 읽은 글에 묻기)는 묻기 탭 안에 있는 또 하나의 대화다: 탭은 넷, 대화는 다섯.
   const KEYS = [...Object.keys(MODES), "notes"];
@@ -36,7 +36,13 @@
   let keepAsked = null; // 묻고 답한 것도 노트에 남길지. null 이면 아직 고르지 않았다: 묻기 탭에서는 남기고, 정리 탭에서는 남기지 않는다
   let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
-  const pdfView = location.origin + location.pathname === chrome.runtime.getURL("pdf/reader.html");
+  const isAt = (path) => location.origin + location.pathname === chrome.runtime.getURL(path);
+  const pdfView = isAt("pdf/reader.html");
+  const sideView = isAt("side/reader.html"); // 웹 글을 브라우저의 사이드 패널에서 읽을 때
+  // 읽는 글이 있는 페이지. 보통은 이 문서이고(null), 사이드 패널에서는 side/reader.js 가 알려 주는 탭이다: { tabId, url, title }
+  let page = null;
+  const urlNow = () => page?.url ?? location.href;
+  const titleNow = () => page?.title ?? document.title;
   if (pdfView) {
     let expired = false;
     globalThis.__dualtrPdfPanel = {
@@ -53,6 +59,17 @@
         expired = true;
         forget();
         close();
+      },
+    };
+  } else if (sideView) {
+    globalThis.__dualtrSidePanel = {
+      open(nextPage, nextMode, selected) {
+        page = nextPage;
+        return open(KEYS.includes(nextMode) ? nextMode : "summary", selected);
+      },
+      moved(nextPage) {
+        page = nextPage;
+        if (ui) drawMoved();
       },
     };
   } else {
@@ -73,7 +90,7 @@
     }
     // 같은 탭에서 다른 글로 넘어갔으면(주소가 바뀌었으면) 앞 글의 결과를 버린다.
     // 본문을 못 찾았던 페이지는 다시 읽어 본다 (그 사이에 글이 떴을 수 있다).
-    if (article && (article.pageUrl !== location.href || article.missing || article.fromQuote)) forget();
+    if (article && (article.pageUrl !== urlNow() || article.missing || article.fromQuote)) forget();
     if (!host) build();
     if (selected) quote = selected;
     select(nextMode);
@@ -201,11 +218,14 @@
     ui.again.addEventListener("click", () => (ports[mode] ? stop(mode, { giveBack: true }) : restart()));
 
     ui.saved = el("p", { class: "savedbefore", role: "status", hidden: "" });
+    const readNow = el("button", { type: "button", class: "originread", text: t("movedRead") });
+    readNow.addEventListener("click", () => open(mode));
+    ui.moved = el("p", { class: "originrow", role: "status", hidden: "" }, t("movedOn"), readNow);
     ui.originRow = el("p", { class: "originrow" }, ui.origin, ui.originRead, ui.originState);
     ui.originRead.addEventListener("click", readOriginal);
     ui.body.append(el("summary", {}, ui.meta, el("span", { class: "peek", text: t("bodyShow") })), ui.bodyText);
     ui.body.addEventListener("toggle", fillBody);
-    ui.scroll.append(el("div", { class: "source" }, ui.title, ui.saved, ui.originRow, ui.body), ui.thread);
+    ui.scroll.append(el("div", { class: "source" }, ui.moved, ui.title, ui.saved, ui.originRow, ui.body), ui.thread);
     for (const type of ["wheel", "touchmove", "pointerdown"]) {
       ui.scroll.addEventListener(type, () => (pinned = false), { passive: true }); // 사용자가 직접 스크롤한다
     }
@@ -217,7 +237,7 @@
       el("footer", {}, ui.scope, ui.quote, form, el("div", { class: "tools" }, ui.copy, ui.again)),
     );
     root.append(ui.panel);
-    if (pdfView) {
+    if (pdfView || sideView) {
       host.style.setProperty("width", "100%", "important");
       ui.panel.style.width = "100%";
     }
@@ -261,7 +281,7 @@
   }
 
   function dismiss() {
-    if (pdfView) window.close();
+    if (pdfView || sideView) window.close();
     else close();
   }
 
@@ -290,13 +310,13 @@
     if (mode === "notes") return; // 이 페이지의 본문은 필요 없다
 
     if (!article) {
-      const pageUrl = location.href;
+      const pageUrl = urlNow();
       reading ??= readArticle();
       let found = await reading;
       reading = null;
       // 본문을 못 찾은 페이지라도 고른 부분이 있으면 그것만으로 묻는다.
-      if (!found && quote) found = { title: document.title, text: quote, chars: quote.length, totalChars: quote.length, truncated: false, fromQuote: true };
-      if (location.href !== pageUrl) return; // 읽는 사이에 다른 글로 넘어갔다
+      if (!found && quote) found = { title: titleNow(), text: quote, chars: quote.length, totalChars: quote.length, truncated: false, fromQuote: true };
+      if (urlNow() !== pageUrl) return sideView && host ? select(mode) : undefined; // 읽는 사이에 다른 글로 넘어갔다
       if (!article) {
         article = { ...(found ?? { missing: true }), pageUrl }; // pageUrl: 글이 iframe 안에 있어도 이 탭의 주소
         if (found) lookUpSaved();
@@ -320,7 +340,7 @@
   // 본문을 읽는다. 글이 조금 늦게 뜨는 페이지(나중에 채우는 사이트, iframe 안의 글)가 있어 몇 번 더 읽어 본다.
   async function readArticle() {
     for (let attempt = 0; ; attempt++) {
-      const found = await chrome.runtime.sendMessage({ type: "dualtr:extractArticle" }).catch(() => null);
+      const found = await chrome.runtime.sendMessage({ type: "dualtr:extractArticle", tabId: page?.tabId }).catch(() => null);
       if (found?.text && found.chars >= config.reader.minChars) return found;
       if (attempt >= 3 || !host) return null;
       await new Promise((resolve) => setTimeout(resolve, 800));
@@ -333,7 +353,7 @@
     if (!intro?.source || intro.original || originState === "reading") return;
     originState = "reading";
     drawOrigin();
-    const found = await ask({ type: "dualtr:readOriginal", url: intro.source });
+    const found = await ask({ type: "dualtr:readOriginal", url: intro.source, tabId: page?.tabId });
     if (article !== intro) return; // 그 사이에 다른 글로 넘어갔다
     originState = found?.text ? "idle" : "failed";
     if (originState === "failed") {
@@ -758,7 +778,13 @@
   }
 
   // 원래 글의 주소는 웹 페이지에서 온 것이다: http(s) 가 아니면 보이지 않는다.
+  // 사이드 패널은 탭이 다른 글로 넘어가도 남아 있다: 지금 보이는 답이 앞의 글에 대한 것임을 알리고, 누르면 새 글을 읽는다.
+  function drawMoved() {
+    ui.moved.hidden = !sideView || mode === "notes" || !article || noteKey(article.pageUrl) === noteKey(urlNow());
+  }
+
   function drawOrigin() {
+    drawMoved();
     ui.saved.hidden = mode === "notes" || !savedBefore;
     if (savedBefore) ui.saved.textContent = savedBefore.same ? t("noteSavedBefore", { date: savedBefore.date }) : t("noteSavedOther", { date: savedBefore.date });
     const url = mode !== "notes" && /^https?:\/\//i.test(article?.source ?? "") ? article.source : "";
@@ -784,18 +810,18 @@
       if (threads.notes.length === 0) ui.thread.append(el("p", { class: "hint", text: t("notesHint") }));
       ui.thread.append(...threads.notes.map(entryNode));
     } else if (!article) {
-      ui.title.textContent = document.title;
+      ui.title.textContent = titleNow();
       ui.meta.textContent = "";
       ui.thread.append(el("p", { class: "status", text: t("reading") }));
     } else if (article.missing) {
-      ui.title.textContent = document.title;
+      ui.title.textContent = titleNow();
       ui.meta.textContent = "";
       ui.thread.append(
         el("p", { class: "empty", text: t("noArticle") }),
         el("p", { class: "hint", text: t("noArticleHint") }),
       );
     } else {
-      ui.title.textContent = article.title || document.title;
+      ui.title.textContent = article.title || titleNow();
       ui.meta.textContent = article.truncated
         ? t("metaTruncated", { chars: article.chars.toLocaleString(), total: article.totalChars.toLocaleString() })
         : t("metaChars", { chars: article.chars.toLocaleString() });
@@ -871,7 +897,7 @@
       }
       const button = el("button", { type: "button", class: "jump", text: t("quoteShow") });
       button.addEventListener("click", async () => {
-        const shown = await ask({ type: "dualtr:showQuote", quote });
+        const shown = await ask({ type: "dualtr:showQuote", quote, tabId: page?.tabId });
         if (shown !== true) button.textContent = t("quoteMissing"); // 그 사이에 페이지가 글을 바꿨다
       });
       block.append(button);
