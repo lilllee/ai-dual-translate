@@ -55,13 +55,13 @@ const ask = (type) => chrome.runtime.sendMessage({ type, tabId });
 
 toggleButton.addEventListener("click", () => {
   toggleButton.disabled = true;
-  inOrder(async () => showState(await ask("dualtr:toggleTab")));
+  void inOrder(async () => showState(await ask("dualtr:toggleTab")));
 });
 
 // 번역이 마음에 들지 않을 때: 기억해 둔 번역을 버리고 이 탭을 다시 번역한다.
 redoButton.addEventListener("click", () => {
   redoButton.disabled = true;
-  inOrder(async () => {
+  void inOrder(async () => {
     await ask("dualtr:redo");
     redoButton.disabled = false;
     showState(await ask("dualtr:popupState"));

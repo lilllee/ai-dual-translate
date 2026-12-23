@@ -248,7 +248,7 @@
   }
 
   // 머리말의 태그 하나. YAML 이 숫자나 참·거짓으로 읽을 것, 사용자가 붙인 태그의 특별한 글자는 따옴표로 감싼다.
-  const yamlTag = (tag) => (/^[\d-]|[^\p{L}\p{N}_/-]/u.test(tag) || /^(?:true|false|null|yes|no|on|off|y|n)$/i.test(tag) ? JSON.stringify(tag) : tag);
+  const yamlTag = (tag) => (/(?:^[\d-])|[^\p{L}\p{N}_/-]/u.test(tag) || /^(?:true|false|null|yes|no|on|off|y|n)$/i.test(tag) ? JSON.stringify(tag) : tag);
 
   // 대소문자만 다른 것은 먼저 나온 표기 하나로.
   function uniqueTags(keywords) {

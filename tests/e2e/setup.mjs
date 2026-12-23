@@ -22,6 +22,7 @@ const slow = { now: 0, most: 0, texts: [] };
 const longPage = (name) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title></head><body><main><article>
 ${Array.from({ length: 24 }, (_, i) => `<p>Paragraph ${i + 1} of the ${name} page explains one more thing about how requests wait for their turn.</p>`).join("\n")}
 </article></main></body></html>`;
+const LONG_PAGES = { "/long-first": longPage("first"), "/long-second": longPage("second") };
 const JSON_TYPE = { "content-type": "application/json" };
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Service workers in extensions</title></head><body><main><article>
 <h1>Service workers in extensions</h1>
@@ -79,7 +80,7 @@ const server = createServer((req, res) => {
     return;
   }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(path.startsWith("/long") ? longPage(path.slice("/long-".length)) : PAGE);
+  res.end(LONG_PAGES[path] ?? PAGE);
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${server.address().port}`;

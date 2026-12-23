@@ -18,7 +18,7 @@ const next = (fallback) =>
   }));
 
 chrome.storage.session.onChanged.addListener((changes) => {
-  if (changes[key]?.newValue) next();
+  if (changes[key]?.newValue) void next();
 });
 
 // 다른 글로 넘어가도 저절로 읽지 않는다. 보던 답은 두고, 넘어갔다는 것만 알린다.
@@ -27,4 +27,4 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
 });
 
 // 부탁받은 것 없이 열렸으면(브라우저가 패널을 되살렸을 때) 모델에게 저절로 보내지 않는 묻기 탭으로 둔다.
-next({ mode: "ask" });
+void next({ mode: "ask" });

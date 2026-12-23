@@ -119,7 +119,7 @@
 
     const byColor = new Map();
     for (const part of pool) byColor.set(part.color, (byColor.get(part.color) || 0) + part.chars);
-    return [...byColor.entries()].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
+    return [...byColor.entries()].reduce((best, entry) => (entry[1] > best[1] ? entry : best), ["", 0])[0];
   }
 
   globalThis.__dualtrRules = {

@@ -612,7 +612,7 @@
     const startedIn = generation;
     lastStart = Date.now();
     inFlight++;
-    send(group, startedIn).finally(() => {
+    void send(group, startedIn).finally(() => {
       if (startedIn !== generation) return;
       inFlight--;
       pump();

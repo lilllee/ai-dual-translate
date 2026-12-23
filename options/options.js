@@ -34,7 +34,7 @@ let settings = await loadSettings();
 for (const { code, label } of CONFIG.languages) language.append(new Option(label, code));
 render();
 renderPresets();
-renderVault();
+void renderVault();
 
 // 폴더는 고르는 즉시 반영된다 (저장 단추와 상관없다): 폴더 핸들은 설정이 아니라 IndexedDB 에 있다.
 vault.pick.addEventListener("click", async () => {
@@ -43,22 +43,22 @@ vault.pick.addEventListener("click", async () => {
   } catch (err) {
     if (err?.name !== "AbortError") say(err.message, true); // AbortError: 창을 그냥 닫았다
   }
-  renderVault();
+  await renderVault();
 });
 // 폴더를 잊을 뿐이다. 남긴 노트는 그대로 둔다.
 vault.forget.addEventListener("click", async () => {
   await clearVaultHandle();
-  renderVault();
+  await renderVault();
 });
 // 권한을 묻는 물음은 이 화면에서 사용자가 눌렀을 때만 띄울 수 있다 (패널이나 백그라운드에서는 안 된다).
 vault.grant.addEventListener("click", async () => {
   const handle = await getVaultHandle();
   await handle?.requestPermission({ mode: "readwrite" }).catch(() => {});
-  renderVault();
+  await renderVault();
 });
 // 이 화면을 열어 둔 사이에 권한이 바뀔 수 있다 (브라우저가 거두거나, 다른 탭에서 폴더를 바꾸거나).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") renderVault();
+  if (document.visibilityState === "visible") void renderVault();
 });
 
 document.querySelector("#reset").addEventListener("click", async () => {

@@ -32,7 +32,7 @@ const CONTENT_FILES = [
 const CONTENT_CSS = "content/inject.css";
 const READ_MENUS = { "dualtr-summary": "summary", "dualtr-analysis": "analysis", "dualtr-insight": "insight" };
 const LINK_MENUS = { "dualtr-link-summary": "summary", "dualtr-link-analysis": "analysis", "dualtr-link-insight": "insight" };
-const WEB_PAGES = ["http://*/*", "https://*/*"];
+const WEB_PAGES = ["*://*/*"]; // http 와 https
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 번역문·요약을 브라우저가 켜져 있는 동안 기억한다 (메모리에만: 브라우저를 닫으면 사라진다).
@@ -51,10 +51,10 @@ const panelCssText = fetch(chrome.runtime.getURL("content/panel.css")).then((res
 
 chrome.commands.onCommand.addListener((command, tab) => {
   if (!tab?.id) return;
-  if (command === "toggle-translation") toggleTab(tab.id);
-  else if (command === "summarize-page") readTab(tab, "summary");
-  else if (command === "analyze-page") readTab(tab, "analysis");
-  else if (command === "insight-page") readTab(tab, "insight");
+  if (command === "toggle-translation") void toggleTab(tab.id);
+  else if (command === "summarize-page") void readTab(tab, "summary");
+  else if (command === "analyze-page") void readTab(tab, "analysis");
+  else if (command === "insight-page") void readTab(tab, "insight");
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
@@ -75,10 +75,10 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab?.id) return;
-  if (info.menuItemId === "dualtr-one") translateOne(tab.id, info.frameId ?? 0);
-  else if (READ_MENUS[info.menuItemId]) readTab(tab, READ_MENUS[info.menuItemId]);
-  else if (info.menuItemId === "dualtr-ask") readTab(tab, "ask", String(info.selectionText ?? "").trim().slice(0, CONFIG.reader.maxQuoteChars));
-  else if (LINK_MENUS[info.menuItemId]) readLink(info.linkUrl, LINK_MENUS[info.menuItemId], tab);
+  if (info.menuItemId === "dualtr-one") void translateOne(tab.id, info.frameId ?? 0);
+  else if (READ_MENUS[info.menuItemId]) void readTab(tab, READ_MENUS[info.menuItemId]);
+  else if (info.menuItemId === "dualtr-ask") void readTab(tab, "ask", String(info.selectionText ?? "").trim().slice(0, CONFIG.reader.maxQuoteChars));
+  else if (LINK_MENUS[info.menuItemId]) void readLink(info.linkUrl, LINK_MENUS[info.menuItemId], tab);
 });
 
 // quote: 그 글에서 선택한 부분 (선택한 부분을 물을 때만)
@@ -368,7 +368,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // 사이드 패널에서 읽을 때: 확장을 새로고침하기 전에 열려 있던 탭에는 본문을 뽑는 스크립트가 없다
       (sender.tab ? Promise.resolve() : tabState(tabId).then((state) => state || inject(tabId)))
         .then(() => extractArticle(tabId))
-        .then(sendResponse);
+        .then(sendResponse, () => sendResponse(null));
       return true;
 
     case "dualtr:readOriginal": // 소개 글의 패널에서 '원래 글까지 읽기'
@@ -410,11 +410,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     case "dualtr:popupState":
-      tabState(message.tabId).then((state) => sendResponse({ available: true, active: false, paused: false, ...state }));
+      void tabState(message.tabId).then((state) => sendResponse({ available: true, active: false, paused: false, ...state }));
       return true;
 
     case "dualtr:toggleTab":
-      toggleTab(message.tabId).then(sendResponse);
+      toggleTab(message.tabId).then(sendResponse, () => sendResponse({ available: false, active: false, paused: false })); // 그 사이에 탭이 닫혔다
       return true;
 
     case "dualtr:redo": // 팝업의 '다시 번역': 기억한 번역을 버리고 이 탭을 처음부터 다시 번역한다
@@ -434,14 +434,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     case "dualtr:openReader":
-      openReader(message.tabId, message.mode).then(sendResponse);
+      void openReader(message.tabId, message.mode).then(sendResponse);
       return true;
 
     case "dualtr:ping": // 패널이 남기는 동안 20초마다 보낸다. 받는 것만으로 service worker 가 깨어 있다
       break;
 
     case "dualtr:saveNote": // 읽기 패널의 'Obsidian에 남기기'
-      saveNote(message).then(sendResponse);
+      void saveNote(message).then(sendResponse);
       return true;
 
     case "dualtr:showQuote": // 패널의 인용에서 '원문에서 보기'
@@ -457,7 +457,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     case "dualtr:modelChanged": // 서버 오류로 멈춰 있던 탭이면, 새로 고른 모델로 이어서 번역한다
-      tabState(message.tabId).then((state) => {
+      void tabState(message.tabId).then((state) => {
         if (!state?.active || !state.paused) return;
         broadcast(message.tabId, { type: "dualtr:resume" });
         setBadge(message.tabId, { active: true, paused: false });

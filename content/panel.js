@@ -75,7 +75,7 @@
   } else {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message?.type !== "dualtr:read") return;
-      open(KEYS.includes(message.mode) ? message.mode : "summary", message.quote);
+      void open(KEYS.includes(message.mode) ? message.mode : "summary", message.quote);
       sendResponse({ ok: true });
     });
   }
@@ -319,7 +319,7 @@
       if (urlNow() !== pageUrl) return sideView && host ? select(mode) : undefined; // 읽는 사이에 다른 글로 넘어갔다
       if (!article) {
         article = { ...(found ?? { missing: true }), pageUrl }; // pageUrl: 글이 iframe 안에 있어도 이 탭의 주소
-        if (found) lookUpSaved();
+        if (found) void lookUpSaved();
       }
       if (!host) return; // 읽는 사이에 닫았다
       draw();

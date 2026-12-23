@@ -150,7 +150,7 @@
   // 글쓴이 자리에 주소나 문장이 든 곳이 있다. 사람(이나 단체)의 이름처럼 보이는 것만 받는다.
   function cleanAuthor(value) {
     const name = String(value ?? "").replace(/\s+/g, " ").trim().replace(/^by\s+/i, "");
-    return name && name.length <= AUTHOR_MAX && !/^(https?:|www\.|@?$)|[<>{}]/i.test(name) ? name : "";
+    return name && name.length <= AUTHOR_MAX && !/(?:^(?:https?:|www\.|@?$))|[<>{}]/i.test(name) ? name : "";
   }
 
   // 페이지에 든 구조화된 정보(JSON-LD)에서 글의 글쓴이와 발행일을 찾는다. texts: <script type="application/ld+json"> 의 글들
