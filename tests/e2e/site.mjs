@@ -25,6 +25,7 @@ const PARTS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title
 <iframe id="frame" src="/page-inner" width="600" height="300"></iframe>
 <script>document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = "<p id='deep'>A paragraph that lives inside a shadow root.</p>";</script></body></html>`;
 
+let hold = null; // 답을 붙들어 둘 때: 풀리면 답한다
 let broken = false; // 모델 서버가 오류를 낼 때
 const systems = []; // 그때마다 함께 온 지시
 const asked = []; // 번역해 달라고 온 문단
@@ -44,7 +45,8 @@ const server = createServer((req, res) => {
   }
   let raw = "";
   req.on("data", (chunk) => (raw += chunk));
-  req.on("end", () => {
+  req.on("end", async () => {
+    await hold;
     if (broken) {
       res.writeHead(400, { "content-type": "application/json" });
       return res.end('{"error":{"message":"broken on purpose"}}');
@@ -191,6 +193,25 @@ try {
   broken = false;
   await parts.eval("document.querySelector('.dualtr-retry').click(); 1");
   check("다시 시도하면 그 문단이 번역된다", (await shown(by("#item"))) && (await toast()) === "");
+
+  // 켜 둔 채 번역을 받는 중인 문단을 지운다 (새 탭: 기억해 둔 번역이 없는 글)
+  const waitingPage = await browser.openPage(here + "/page-nine");
+  await waitingPage.front();
+  let release;
+  hold = new Promise((ok) => (release = ok));
+  await browser.clickAction(here + "/page-nine");
+  await waitFor("받는 중", () => waitingPage.eval("document.querySelectorAll('.dualtr-loading').length === 3"), 5000).catch(() => {});
+  await waitingPage.eval("document.querySelector('#first').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true })); 1");
+  await browser.contextMenu("dualtr-one", here + "/page-nine", { frameId: 0 });
+  await waitFor("지움", () => waitingPage.eval("!document.querySelector('#first .dualtr-wrapper')"), 3000).catch(() => {});
+  release();
+  hold = null;
+  await waitFor("나머지", () => waitingPage.eval("document.querySelectorAll('.dualtr-wrapper:not(.dualtr-loading)').length >= 2"), 6000).catch(() => {});
+  await sleep(500);
+  const kept = await waitingPage.eval("[...document.querySelectorAll('.dualtr-wrapper')].map((node) => node.parentElement.closest('[id]').id).join()");
+  check("받는 중에 지운 문단에는 답이 와도 다시 붙지 않는다", kept === "title,second", kept);
+  await waitingPage.close();
+  await parts.front();
 
   // 켜고 끄는 것과 함께
   await browser.clickAction(here + "/parts");

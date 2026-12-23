@@ -641,7 +641,8 @@
     if (reply?.ok && reply.translations.length === group.length) {
       group.forEach((item, i) => {
         cache.set(item.source, reply.translations[i]);
-        if (item.block.isConnected) showTranslation(item, reply.translations[i]);
+        // 받는 사이에 '이 문단 번역'으로 지운 문단에는 다시 붙이지 않는다
+        if (item.block.isConnected && item.block.getAttribute(STATE) !== "skipped") showTranslation(item, reply.translations[i]);
       });
     } else if (startedAfter !== resumes) {
       // '다시 시도'나 모델 변경으로 재개하기 전에 출발한 요청의 실패다. 지금 서버가 어떤지는 말해 주지
