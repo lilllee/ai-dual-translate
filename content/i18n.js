@@ -54,6 +54,7 @@
 
       // 팝업
       toggleOn: "Translate this tab",
+      alwaysSite: "Always translate {site}",
       toggleOff: "Stop translating this tab",
       redo: "Translate again",
       redoHint: "Forget the translations kept for this browser session and translate this tab again",
@@ -145,6 +146,8 @@
       welcomeStep1: "Add the server that runs your model. Ollama, LM Studio, vLLM or any OpenAI-compatible API works.",
       welcomeStep2: "Press “Test connection”, then “Save”.",
       welcomeStep3: "Click the extension icon on any page, pick a model, and turn translation on.",
+      sitesHeading: "Always translate",
+      sitesLead: "Pages on these sites are translated as soon as they open. One site per line. The popup can add and remove them too.",
       placeHeading: "Reading panel",
       placeLead: "Where summaries and questions open. PDFs always use the side panel.",
       placePage: "On the page, at the right edge",
@@ -247,6 +250,7 @@
       errUnknown: "알 수 없는 오류로 번역하지 못했습니다.",
 
       toggleOn: "이 탭 번역 켜기",
+      alwaysSite: "{site} 항상 번역",
       toggleOff: "이 탭 번역 끄기",
       redo: "다시 번역",
       redoHint: "기억해 둔 번역을 버리고 이 탭을 처음부터 다시 번역합니다",
@@ -335,6 +339,8 @@
       welcomeStep1: "모델을 돌리는 서버를 추가합니다. Ollama, LM Studio, vLLM, 그 밖의 OpenAI 호환 API 모두 됩니다.",
       welcomeStep2: "“연결 확인”을 누른 뒤 “저장”을 누릅니다.",
       welcomeStep3: "아무 페이지에서나 확장 아이콘을 눌러 모델을 고르고 번역을 켭니다.",
+      sitesHeading: "항상 번역할 사이트",
+      sitesLead: "이 사이트의 글은 열자마자 번역합니다. 한 줄에 하나씩 적습니다. 팝업에서도 더하고 뺄 수 있습니다.",
       placeHeading: "읽기 패널",
       placeLead: "요약과 묻기를 띄울 자리입니다. PDF는 언제나 사이드 패널에 뜹니다.",
       placePage: "페이지 위, 오른쪽 끝",

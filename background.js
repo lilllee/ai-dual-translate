@@ -12,7 +12,7 @@ import { repairStray } from "./lib/stray.js";
 import { renderMarkdown } from "./lib/render.js";
 import { buildKeywordMessages, buildNotesMessages, buildReadMessages } from "./lib/prompts.js";
 import { findSaved, getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
-import { batchFor, loadSettings, resolveReadService, resolveService, targetLanguageOf } from "./lib/settings.js";
+import { batchFor, loadSettings, resolveReadService, resolveService, siteOf, targetLanguageOf } from "./lib/settings.js";
 import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
 
@@ -136,7 +136,7 @@ async function readOriginal(url, from) {
 
 chrome.tabs.onRemoved.addListener((id) => {
   limiter.drop(id);
-  chrome.storage.session.remove(pdfRequestKey(id));
+  chrome.storage.session.remove([pdfRequestKey(id), turnedOffKey(id)]);
 });
 
 // 맨 위 프레임에 지금 상태를 묻는다. content script 가 없으면 null.
@@ -158,9 +158,27 @@ async function toggleTab(tabId) {
   }
   const active = !state.active;
   if (!active) limiter.drop(tabId);
+  const site = active ? null : siteOf((await chrome.tabs.get(tabId).catch(() => null))?.url);
+  if (site) await chrome.storage.session.set({ [turnedOffKey(tabId)]: site });
+  else await chrome.storage.session.remove(turnedOffKey(tabId));
   broadcast(tabId, { type: "dualtr:set", active });
   setBadge(tabId, { active, paused: false });
   return { available: true, active, paused: false };
+}
+
+// 이 탭에서 사용자가 번역을 끈 사이트. 그 사이트에 있는 동안은 다음 글에서도 저절로 켜지 않는다.
+const turnedOffKey = (tabId) => `turned-off-${tabId}`;
+
+// 새 글이 뜬 탭: 늘 번역하기로 한 사이트면 켠다.
+async function autoTranslate(tab) {
+  const site = siteOf(tab?.url);
+  const key = turnedOffKey(tab.id);
+  const [{ [key]: turnedOff }, settings] = await Promise.all([chrome.storage.session.get(key), loadSettings()]);
+  if (turnedOff && turnedOff === site) return;
+  if (turnedOff) await chrome.storage.session.remove(key); // 다른 사이트로 갔다: 돌아오면 다시 켠다
+  if (!site || !settings.autoSites.includes(site)) return;
+  broadcast(tab.id, { type: "dualtr:set", active: true });
+  setBadge(tab.id, { active: true, paused: false });
 }
 
 async function inject(tabId) {
@@ -370,6 +388,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     // ----- 팝업에서 오는 것 (어느 탭인지 message.tabId 로 알려 준다) -----
+
+    case "dualtr:ready": // 맨 위 프레임에 새 글이 떴다
+      if (sender.tab) autoTranslate(sender.tab).catch(() => {});
+      break;
 
     case "dualtr:popupState":
       tabState(message.tabId).then((state) => sendResponse({ available: true, active: false, paused: false, ...state }));

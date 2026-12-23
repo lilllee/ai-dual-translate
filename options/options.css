@@ -118,6 +118,7 @@ select {
 }
 .server input,
 .server textarea,
+.lines,
 .vault input {
   width: 100%;
   min-width: 0;
@@ -127,7 +128,8 @@ select {
 .server [name="concurrency"] {
   width: 76px;
 }
-.server textarea {
+.server textarea,
+.lines {
   display: block;
   resize: vertical;
   font: 12px/1.55 Consolas, "Cascadia Mono", monospace;

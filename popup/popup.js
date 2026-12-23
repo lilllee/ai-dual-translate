@@ -1,5 +1,5 @@
 // 아이콘을 누르면 뜨는 화면: 이 탭의 번역을 켜고 끄고, 번역 모델과 분석 모델을 고른다.
-import { fetchModels, loadSettings, saveSettings } from "../lib/settings.js";
+import { fetchModels, loadSettings, saveSettings, siteOf } from "../lib/settings.js";
 import { currentPdfUrl, openPdfReader } from "../lib/pdf-tab.js";
 import { openSideReader } from "../lib/side-tab.js";
 import "../content/i18n.js"; // 화면 문구
@@ -88,6 +88,24 @@ for (const mode of ["summary", "analysis", "insight", "notes"]) {
 showState(await ask("dualtr:popupState"));
 settings = await loadSettings();
 showRoles();
+
+// 이 사이트는 항상 번역: 고르면 지금 탭도 바로 켠다. 빼도 지금 탭의 번역은 그대로 둔다 (끄는 단추가 따로 있다).
+const site = pdf ? null : siteOf(tab?.url);
+if (site) {
+  const always = document.querySelector("#always");
+  const box = always.querySelector("input");
+  always.querySelector("span").textContent = t("alwaysSite", { site });
+  box.checked = settings.autoSites.includes(site);
+  always.hidden = false;
+  box.addEventListener("change", () =>
+    inOrder(async () => {
+      const others = settings.autoSites.filter((entry) => entry !== site);
+      settings = await saveSettings({ ...settings, autoSites: box.checked ? [...others, site] : others });
+      const state = await ask("dualtr:popupState");
+      showState(box.checked && !state.active ? await ask("dualtr:toggleTab") : state);
+    }),
+  );
+}
 for (const button of roleButtons) {
   button.addEventListener("click", () => {
     role = button.dataset.role;

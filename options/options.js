@@ -11,6 +11,7 @@ const template = document.querySelector("#server-template");
 const saved = document.querySelector("#saved");
 const language = document.querySelector("#language");
 const panelPlace = document.querySelector("#panel-place");
+const autoSites = document.querySelector("#auto-sites");
 const notesFolder = document.querySelector("#notes-folder");
 const vault = {
   name: document.querySelector("#vault-name"),
@@ -64,6 +65,17 @@ document.querySelector("#reset").addEventListener("click", async () => {
 });
 document.querySelector("#save").addEventListener("click", save);
 
+// 이 화면을 열어 둔 사이에 팝업에서 고른 것(항상 번역할 사이트, 모델)을 받아 둔다: 저장할 때 예전 값으로 덮지 않게.
+chrome.storage.onChanged.addListener((changes, area) => {
+  const now = area === "local" && changes.settings?.newValue;
+  if (!now) return;
+  const before = changes.settings.oldValue ?? {};
+  settings = { ...settings, selected: now.selected, selectedRead: now.selectedRead };
+  if (JSON.stringify(before.autoSites ?? []) === JSON.stringify(now.autoSites ?? [])) return;
+  settings.autoSites = now.autoSites ?? [];
+  autoSites.value = settings.autoSites.join("\n");
+});
+
 // 폴더와 권한. 브라우저는 "이번만 허용"과 "방문할 때마다 허용"을 구분해 알려 주지 않으므로 "허용됨"까지만 말한다.
 async function renderVault() {
   const handle = await getVaultHandle().catch(() => null);
@@ -78,6 +90,7 @@ async function renderVault() {
 function render() {
   language.value = settings.targetLanguage;
   panelPlace.value = settings.panelPlace;
+  autoSites.value = settings.autoSites.join("\n");
   notesFolder.value = settings.notesFolder;
   list.textContent = "";
   settings.servers.forEach(addCard);
@@ -240,7 +253,7 @@ async function save() {
     say(t("urlInvalid"), true);
     return;
   }
-  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, panelPlace: panelPlace.value, notesFolder: notesFolder.value });
+  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, autoSites: autoSites.value.split("\n"), panelPlace: panelPlace.value, notesFolder: notesFolder.value });
   render(); // 정리된 값(공백 제거 등)으로 다시 보여 준다
   say(t("saved"));
 }

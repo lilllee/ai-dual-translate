@@ -2,6 +2,10 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.26.0 — 2026-12-23
+
+- **Always translate a site.** Tick **Always translate …** in the popup and pages on that site are translated as soon as they open. The list can be edited in the settings and is empty at first. Turning translation off in a tab keeps it off while the tab stays on that site.
+
 ## 0.25.0 — 2026-12-23
 
 - **Web articles can be read in the browser's side panel.** Choose it under **Reading panel** in the settings; the default is still a panel on the page. The side panel keeps the answer when the tab moves to another page and offers to read the new one.

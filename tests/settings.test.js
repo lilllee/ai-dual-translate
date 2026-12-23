@@ -13,6 +13,7 @@ import {
   probeAdvice,
   probeChat,
   probeModelFor,
+  siteOf,
   probeTranslate,
   resolveReadService,
   resolveService,
@@ -492,6 +493,17 @@ test("노트를 둘 하위 폴더 이름: 기본값은 화면 언어를 따른�
   assert.equal(defaultNotesFolder("ko-KR"), "읽은 글");
   assert.equal(defaultNotesFolder("en-US"), "Reading");
   assert.equal(defaultNotesFolder(undefined), "Reading");
+});
+test("항상 번역할 사이트: 주소에서 이름을 얻고, 손으로 적은 목록을 정리한다", () => {
+  assert.equal(siteOf("https://www.Example.com/post?a=1"), "example.com");
+  assert.equal(siteOf("http://localhost:3000/"), "localhost");
+  for (const url of ["chrome://settings", "file:///C:/a.html", "about:blank", "", undefined]) assert.equal(siteOf(url), null);
+  assert.deepEqual(normalizeSettings({}).autoSites, []);
+  assert.deepEqual(normalizeSettings({ autoSites: "example.com" }).autoSites, []);
+  assert.deepEqual(
+    normalizeSettings({ autoSites: [" en.wikipedia.org ", "", "https://www.example.com/a/b", "example.com", "not a site", 7] }).autoSites,
+    ["en.wikipedia.org", "example.com"],
+  );
 });
 test("읽기 패널은 고르지 않으면 페이지 위에 뜬다", () => {
   assert.equal(normalizeSettings({}).panelPlace, "page");

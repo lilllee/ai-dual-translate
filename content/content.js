@@ -93,6 +93,14 @@
     }
   });
 
+  // 새 글이 떴음을 알린다: 늘 번역하기로 한 사이트면 background 가 켠다. 어느 사이트인지는 여기서 모른다
+  // (설정에는 API 키도 있어 페이지마다 읽어 두지 않는다). 미리 받아 두는 중인 페이지는 실제로 열릴 때 알린다.
+  if (IS_TOP) {
+    const ready = () => chrome.runtime.sendMessage({ type: "dualtr:ready" }).catch(() => {});
+    if (document.prerendering) document.addEventListener("prerenderingchange", ready, { once: true });
+    else ready();
+  }
+
   // ---------- 켜기 / 끄기 ----------
 
   async function apply() {

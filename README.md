@@ -36,6 +36,8 @@ Only paragraphs on screen are translated. It continues as you scroll. Menus, but
 
 Translations are remembered until you close the browser, so reloading a page or opening it again does not ask the model again. For a fresh translation: icon → **Translate again**.
 
+For a site you read often, tick **Always translate …** in the popup and its pages are translated as soon as they open. The list can also be edited in the settings. If you turn translation off in a tab, it stays off while that tab is on the site.
+
 ## PDF summary and analysis
 
 Press **Alt+S** on the PDF you are viewing for a summary, or choose **Summarize this PDF** or **Analyze this PDF** from the extension popup. The result opens beside the document, or in a separate tab if the browser cannot open the side panel. PDF.js reads the file locally and sends the title and extracted text to your selected analysis model.
@@ -191,7 +193,7 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - When you ask your saved notes, your own lines, the insights and the sections you added from the notes in that folder are sent to the analysis model's server. They are not sent otherwise.
 - If the translation model and the analysis model are on different servers, paragraphs go to the translation model's server, and the article text for summaries, analysis and insights, as well as the keyword request, go to the analysis model's server.
 - The page title is sent along with the paragraphs, as context for the translation.
-- It asks for access to all sites because it has to read and write on whatever page you translate or summarize. Nothing about a page is read or sent until you turn it on there.
+- It asks for access to all sites because it has to read and write on whatever page you translate or summarize. Nothing about a page is read or sent until you turn it on there (sites you marked **Always translate** turn on when they open; there are none at first).
 
 ## Limits
 
@@ -239,6 +241,7 @@ No build step, no npm dependencies.
 npm test               # unit. needs only node 22+
 npm run test:e2e:setup # real browser, fake model: first run, settings page, languages
 npm run test:e2e:pdf   # signed-in, local and blob PDF tabs, Korean text and empty pages
+npm run test:e2e:site  # real browser, fake model: always translate a site
 npm run test:e2e:side  # real browser, fake model: reading in the side panel
 npm run test:e2e:notes # real browser, fake model: insights, saving to Obsidian (writes to a virtual folder)
 npm run test:e2e       # real browser + real model. needs config.local.json
