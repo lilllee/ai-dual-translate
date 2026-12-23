@@ -2,6 +2,12 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.9.2 — 2026-12-23
+
+- **Overwriting a note keeps what is yours**: the date it was first saved, tags and other properties, **My note**, sections you made (`#` or `##`), lines you added under **Related**, and what you wrote after the article. A memo typed in the panel is added below the one already there. Before, the whole file was written anew.
+- Edits inside the generated sections or the article text stay when the new content is the same, and are replaced when it changed. The overwrite question says so. If the end of the article itself changed, its old ending may stay behind the new text: it cannot be told apart from something you wrote.
+- If the note cannot be read, it is not overwritten. If no keywords come back, the tags already there stay.
+
 ## 0.9.1 — 2026-12-23
 
 - **Fixed**: on pages where the comments are much longer than the article (link boards such as GeekNews), only the comments were read and the article itself was dropped. Text left between the title and the chosen block is now kept, in front of it. The same rule brings back an opening paragraph that sits outside the main block on some sites.

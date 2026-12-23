@@ -315,6 +315,50 @@ test("노트: 메모도 다듬는다 (그림, 위키링크, 닫히지 않은 코
   assert.ok(/<h2[^>]*>한 줄<\/h2>/.test(html), html); // 메모의 코드 블록이 정리를 삼키지 않는다
 });
 
+// ---------- 다시 남길 때 지킬 것 ----------
+
+const again = (previous, extra = {}) =>
+  buildNote({ url: "https://e.com/a", saved: "2026-12-20", keywords: ["LLM"], insight: "## 한 줄\n새 요점.", text: "첫 문단은 스무 글자가 넘게 적어 둔 글입니다.\n\n둘째 문단도 스무 글자가 넘게 적어 둔 글입니다.", languageName: "Korean", previous, ...extra });
+
+test("다시 남기기: 고친 것이 없으면 같은 노트가 나온다", () => {
+  const first = again("", { memo: "메모", related: [{ file: "2026-12-01 A.md", shared: ["LLM"] }] });
+  assert.equal(again(first, { memo: "메모", related: [{ file: "2026-12-01 A.md", shared: ["LLM"] }] }), first);
+  assert.equal(again(first, { saved: "2026-12-25", related: [{ file: "2026-12-01 A.md", shared: ["LLM"] }] }), first); // 메모 칸이 비어 있어도 메모는 남는다
+});
+test("다시 남기기: 새 메모는 있던 메모 아래에 붙고, 고쳐 이어 쓴 메모는 바꾼다", () => {
+  const first = again("", { memo: "옛 메모" });
+  assert.ok(again(first, { memo: "딴 생각" }).includes("## 내 메모\n\n옛 메모\n\n딴 생각\n\n## 한 줄"));
+  assert.ok(again(first, { memo: "옛 메모, 이어 씀" }).includes("## 내 메모\n\n옛 메모, 이어 씀\n\n## 한 줄"));
+});
+test("다시 남기기: 정리가 그대로면 그 안에 끼워 넣은 글도 남고, 정리가 바뀌면 새 정리로 바뀐다", () => {
+  const edited = again("").replace("새 요점.", "새 요점.\n\n내가 끼운 줄");
+  assert.ok(again(edited).includes("## 한 줄\n새 요점.\n\n내가 끼운 줄\n\n## 원문"));
+  const changed = again(edited, { insight: "## 한 줄\n다른 요점." });
+  assert.ok(changed.includes("## 한 줄\n다른 요점.\n\n## 원문"), changed);
+});
+test("다시 남기기: 원문이 바뀌면 새 원문 뒤에 덧붙인 글을 잇는다. 원문의 문장을 옮겨 적었어도 지킨다", () => {
+  const added = "둘째 문단도 스무 글자가 넘게 적어 둔 글입니다.\n→ 이 말이 핵심";
+  const edited = again("").trimEnd() + `\n\n${added}\n`;
+  assert.ok(again(edited).endsWith(`둘째 문단도 스무 글자가 넘게 적어 둔 글입니다.\n\n${added}\n`));
+  const text = "첫 문단은 고쳐 쓴 것이라 앞의 것과 다른 글입니다.\n\n둘째 문단도 스무 글자가 넘게 적어 둔 글입니다.\n\n새로 생긴 셋째 문단도 스무 글자가 넘습니다.";
+  const changed = again(edited, { text });
+  assert.ok(changed.endsWith(`## 원문\n\n${text}\n\n${added}\n`), changed);
+});
+test("다시 남기기: 직접 만든 절은 정리 뒤에, 맨 위에 쓴 글은 맨 위에 남는다. 코드 블록 안의 # 은 절이 아니다", () => {
+  const edited = again("").replace("---\n## 한 줄", "---\n맨 위에 쓴 글\n\n# 내 정리\n\n```\n## 원문\n```\n\n## 한 줄");
+  const note = again(edited, { insight: "## 한 줄\n다른 요점." });
+  assert.ok(note.includes("---\n맨 위에 쓴 글\n\n## 한 줄\n다른 요점.\n\n# 내 정리\n\n```\n## 원문\n```\n\n## 원문\n\n첫 문단은"), note);
+});
+test("다시 남기기: 관련 글 절에 직접 적은 줄은 남기고 우리가 적은 링크는 새로 고른다", () => {
+  const first = again("", { related: [{ file: "A.md", shared: ["LLM"] }] }).replace("- [[A]] (LLM)", "- [[A]] (LLM)\n- [[내가 이은 글]]");
+  assert.ok(again(first, { related: [{ file: "B.md", shared: ["LLM"] }] }).includes("## 관련 글\n\n- [[B]] (LLM)\n- [[내가 이은 글]]\n\n## 원문"));
+});
+test("다시 남기기: 처음 형식의 키워드 줄은 태그로 옮기고, 옛 이름의 정리 절은 새 정리로 바꾼다", () => {
+  const old = '---\nurl: "https://e.com/a"\nsaved: 2026-12-03\n---\n키워드: [[RAG]]\n\n## 한 줄\n옛.\n\n## 배울 점\n- 옛\n\n## 해 볼 것\n- 옛\n\n## 원문\n\n첫 문단은 스무 글자가 넘게 적어 둔 글입니다.\n';
+  const note = again(old);
+  assert.ok(note.startsWith('---\nurl: "https://e.com/a"\nsaved: 2026-12-03\ntags:\n  - RAG\n  - LLM\n---\n## 한 줄\n새 요점.\n\n## 원문\n'), note);
+});
+
 test("관련 글: 겹치는 태그가 많은 순, 같으면 드문 태그가 겹친 글, 같으면 최근 글", () => {
   const notes = [
     { name: "2026-11-01 A.md", url: "https://e.com/a", keywords: ["LLM", "RAG", "eval"] },

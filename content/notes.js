@@ -60,9 +60,10 @@
   // ---------- 노트 본문 ----------
 
   // 노트 안의 고정 문구. 화면 문구(i18n.js)가 아니라 노트의 내용이라, 번역할 언어를 따른다: 한국어면 한국어, 그 밖에는 영어.
+  // insight: 인사이트의 답이 써 온 소제목 (lib/prompts.js). 옛 버전의 이름도 둔다: 그때 남긴 노트를 덮어쓸 때 옛 정리가 남지 않게.
   const NOTE_LABELS = {
-    English: { keywords: "Keywords", memo: "My note", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total})." },
-    Korean: { keywords: "키워드", memo: "내 메모", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자)." },
+    English: { keywords: "Keywords", memo: "My note", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"] },
+    Korean: { keywords: "키워드", memo: "내 메모", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"] },
   };
   const noteLabels = (languageName) => NOTE_LABELS[languageName] ?? NOTE_LABELS.English;
   const KEYWORD_WORD = `keywords?|${NOTE_LABELS.Korean.keywords}`;
@@ -243,8 +244,8 @@
     return breakTemplater(text);
   }
 
-  // 머리말의 태그 하나. YAML 이 숫자나 참·거짓으로 읽을 것은 따옴표로 감싼다.
-  const yamlTag = (tag) => (/^\d/.test(tag) || /^(?:true|false|null|yes|no|on|off|y|n)$/i.test(tag) ? JSON.stringify(tag) : tag);
+  // 머리말의 태그 하나. YAML 이 숫자나 참·거짓으로 읽을 것, 사용자가 붙인 태그의 특별한 글자는 따옴표로 감싼다.
+  const yamlTag = (tag) => (/^[\d-]|[^\p{L}\p{N}_/-]/u.test(tag) || /^(?:true|false|null|yes|no|on|off|y|n)$/i.test(tag) ? JSON.stringify(tag) : tag);
 
   // 대소문자만 다른 것은 먼저 나온 표기 하나로.
   function uniqueTags(keywords) {
@@ -259,22 +260,145 @@
   //         메모도 다듬는다: 패널은 웹 페이지 안에 있어서, 메모 칸의 글도 그 페이지가 바꿔 놓을 수 있다.
   //   related: 전에 읽은 관련 글 [{ file, shared }] (relatedNotes 가 고른 것). 정리와 원문 사이에 링크로 적는다.
   //            이 링크는 우리가 폴더의 파일 이름으로 만든 것이라 다듬지 않는다 (다듬으면 링크가 글자가 된다).
-  function buildNote({ url, saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [] }) {
+  //   previous: 덮어쓸 노트의 글 (새 노트면 ""). 사용자가 적은 것을 여기서 옮겨 온다. 그 글은 다듬지 않는다:
+  //             이미 그 폴더에 있던 사용자의 글이고, 다듬으면 직접 건 [[링크]]가 글자가 된다.
+  function buildNote({ url, saved, keywords = [], insight, text, truncated, chars, totalChars, languageName, memo = "", related = [], previous = "" }) {
     const labels = noteLabels(languageName);
-    const tags = uniqueTags(keywords);
     const count = (n) => Number(n ?? 0).toLocaleString("en-US");
-    const lines = ["---", `url: ${JSON.stringify(String(url ?? ""))}`, `saved: ${saved}`];
-    if (tags.length > 0) lines.push("tags:", ...tags.map((tag) => `  - ${yamlTag(tag)}`));
-    lines.push("---");
-    const mine = sanitizeNoteBody(memo).trim();
-    if (mine) lines.push(`## ${labels.memo}`, "", mine, "");
-    lines.push(sanitizeNoteBody(insight).trim(), "");
+    const notice = truncated ? labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)) : "";
+    const kept = keepFromNote(previous, {
+      memo: sanitizeNoteBody(memo).trim(),
+      insight: sanitizeNoteBody(insight).trim(),
+      original: [notice, sanitizeNoteBody(text)].filter(Boolean).join("\n\n"),
+    });
+    const known = new Set(kept.tags.map(lower));
+    const tags = [...kept.tags, ...uniqueTags(keywords).filter((tag) => !known.has(lower(tag)))];
     const links = related.filter((note) => linkable(note.file)).map((note) => `- [[${stemOf(note.file)}]] (${uniqueTags(note.shared ?? []).join(", ")})`);
-    if (links.length > 0) lines.push(`## ${labels.related}`, "", ...links, "");
-    lines.push(`## ${labels.original}`, "");
-    if (truncated) lines.push(labels.truncated.replace("{chars}", count(chars)).replace("{total}", count(totalChars)), "");
-    lines.push(sanitizeNoteBody(text), "");
-    return breakTemplater(lines.join("\n"));
+
+    const lines = ["---", breakTemplater(`url: ${JSON.stringify(String(url ?? ""))}`), `saved: ${kept.saved || saved}`];
+    if (tags.length > 0) lines.push("tags:", ...tags.map((tag) => `  - ${yamlTag(tag)}`));
+    lines.push(...kept.properties, "---");
+    if (kept.top) lines.push(kept.top, "");
+    if (kept.memo) lines.push(`## ${labels.memo}`, "", kept.memo, "");
+    lines.push(kept.insight, "");
+    for (const section of kept.sections) lines.push(section, "");
+    if (links.length + kept.links.length > 0) lines.push(`## ${labels.related}`, "", ...links, ...kept.links, "");
+    lines.push(`## ${labels.original}`, "", kept.original, "");
+    return lines.join("\n");
+  }
+
+  // ---------- 덮어쓸 노트에서 지킬 것 ----------
+  //
+  // 노트는 Obsidian 에서 고쳐 쓰는 파일이다. 우리가 쓴 것만 새로 쓰고 나머지는 옮긴다.
+  // 무엇이 우리 것인지는 절의 이름으로 가린다. 우리 절 안의 글은 새 내용이 그 안에 이미 다 있을 때만 옛것을 그대로 둔다
+  // (끼워 넣은 글이 남는다). 정리나 원문이 바뀌었으면 그 안을 고친 것은 새 내용으로 바뀐다: 모델이 쓴 옛 줄과 가릴 방법이 없다.
+
+  const labelsOf = (key) => Object.values(NOTE_LABELS).flatMap((labels) => labels[key]);
+
+  // "# 제목"과 "## 제목"에서 나눈다: [{ title, lines }]. 첫 조각은 첫 제목 앞의 글이고 title 이 "" 다. 코드 블록 안의 # 은 제목이 아니다.
+  function splitSections(text) {
+    const sections = [{ title: "", lines: [] }];
+    let fence = "";
+    for (const line of text.split("\n")) {
+      const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+      if (!fence) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = "";
+      const title = fence ? null : /^#{1,2}\s+(.*\S)/.exec(line);
+      if (title) sections.push({ title: title[1], lines: [line] });
+      else sections.at(-1).lines.push(line);
+    }
+    return sections;
+  }
+
+  const textLines = (text) => text.split("\n").map((line) => line.trimEnd()).filter(Boolean);
+
+  // part 의 줄이 whole 안에 그 순서로 모두 있는가 (사이에 다른 줄이 끼어 있어도 된다)
+  function holds(whole, part) {
+    const want = textLines(part);
+    let i = 0;
+    for (const line of textLines(whole)) if (line === want[i]) i++;
+    return i === want.length;
+  }
+
+  // 원문이 바뀐 글의 옛 원문 절에서, 사용자가 끝에 덧붙인 글. 새 원문의 끝에서부터 옛 절에도 있는 줄을 찾아 그 뒤를 돌려준다.
+  // 짧은 줄은 어디에나 있어서 자리를 알려 주지 못한다. 맞는 줄이 하나도 없으면 가릴 수 없으므로 다 돌려준다 (잃는 것보다 낫다).
+  function addedAfter(previous, text) {
+    const before = textLines(previous);
+    const now = textLines(text);
+    for (let i = now.length - 1; i >= 0; i--) {
+      let at = now[i].length >= 20 ? before.indexOf(now[i]) : -1;
+      if (at < 0) continue;
+      for (let next = i; now[next] !== undefined && before[at] === now[next]; next++) at++;
+      // 빈 줄을 살려 돌려주려고 옛 글에서 자리를 다시 센다
+      const lines = previous.split("\n");
+      let seen = 0;
+      const cut = lines.findIndex((line) => line.trim() && seen++ === at);
+      return cut < 0 ? "" : lines.slice(cut).join("\n").trimEnd();
+    }
+    return previous.trim();
+  }
+
+  // 머리말에서 우리가 쓰지 않는 속성의 줄들 (목록 값은 다음 줄로 이어진다)
+  function otherProperties(front) {
+    let ours = false;
+    return front.filter((line) => {
+      const name = /^([^\s#:-][^:]*):/.exec(line)?.[1];
+      if (name) ours = /^(url|saved|tags?)$/i.test(name.trim());
+      return !ours && line.trim() !== "";
+    });
+  }
+
+  // memo, insight, original: 새로 쓸 것 (다듬은 글). 옛 노트와 합친 것을 돌려준다.
+  function keepFromNote(previous, { memo, insight, original }) {
+    const kept = { saved: "", tags: [], properties: [], top: "", memo, insight, sections: [], links: [], original };
+    const lines = String(previous ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
+    const end = lines[0]?.trimEnd() === "---" ? lines.findIndex((line, i) => i > 0 && line.trimEnd() === "---") : -1;
+    if (end < 0) return kept;
+
+    const front = lines.slice(1, end);
+    kept.saved = front.find((line) => /^saved:/i.test(line))?.slice("saved:".length).trim() ?? "";
+    // 직접 붙인 태그는 우리가 쓰지 않는 모양("일/검색")일 수 있어 적힌 그대로 둔다. 처음 형식의 노트는 키워드가 본문에 있다.
+    for (const tag of [...frontTags(front), ...(readNoteHead(previous)?.keywords ?? [])]) {
+      const same = (other) => lower(other) === lower(tag) || cleanKeyword(other) === tag;
+      if (tag && !kept.tags.some(same)) kept.tags.push(tag);
+    }
+    kept.properties = otherProperties(front);
+
+    const sections = splitSections(lines.slice(end + 1).join("\n"));
+    const bodyOf = (section) => section.lines.slice(1).join("\n").trim();
+    const wholeOf = (section) => section.lines.join("\n").trim();
+    // "원문" 뒤는 모두 원문이다: 글의 소제목도 ## 로 적혀 있다.
+    const at = sections.findIndex((section) => labelsOf("original").includes(section.title));
+    const mine = at < 0 ? sections : sections.slice(0, at);
+
+    kept.top = mine[0].lines.filter((line) => !KEYWORD_LINE.test(line)).join("\n").trim();
+
+    const oldMemo = mine.filter((section) => labelsOf("memo").includes(section.title)).map(bodyOf).filter(Boolean).join("\n\n");
+    if (oldMemo.includes(memo)) kept.memo = oldMemo;
+    else if (!memo.includes(oldMemo)) kept.memo = `${oldMemo}\n\n${memo}`;
+
+    const fresh = splitSections(insight);
+    kept.insight = fresh
+      .map((section) => {
+        const old = section.title && mine.find((other) => other.title === section.title);
+        return wholeOf(old && holds(wholeOf(old), wholeOf(section)) ? old : section);
+      })
+      .filter(Boolean)
+      .join("\n\n");
+
+    const ours = new Set([...labelsOf("insight"), ...labelsOf("memo"), ...labelsOf("related"), ...fresh.map((section) => section.title)]);
+    kept.sections = mine.slice(1).filter((section) => !ours.has(section.title)).map(wholeOf);
+    kept.links = mine
+      .filter((section) => labelsOf("related").includes(section.title))
+      .flatMap((section) => bodyOf(section).split("\n"))
+      .filter((line) => line.trim() && !/^- \[\[[^\]]+\]\] \([^)]*\)$/.test(line.trimEnd()));
+
+    if (at >= 0) {
+      const old = [...sections[at].lines.slice(1), ...sections.slice(at + 1).flatMap((section) => section.lines)].join("\n").trim();
+      if (holds(old, original)) kept.original = old;
+      else kept.original = [original.trimEnd(), addedAfter(old, original)].filter(Boolean).join("\n\n");
+    }
+    return kept;
   }
 
   // 머리말의 값 하나. 우리는 큰따옴표로 쓰지만, Obsidian 의 속성 편집기가 따옴표를 바꾸거나 떼어 다시 쓸 수 있다.

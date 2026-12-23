@@ -202,6 +202,8 @@ try {
       inExt(`const names = []; try { const dir = await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(folder)}); for await (const name of dir.keys()) names.push(name); } catch {} return names.sort();`),
     read: (folder, name) =>
       inExt(`try { const dir = await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(folder)}); return await (await (await dir.getFileHandle(${JSON.stringify(name)})).getFile()).text(); } catch (err) { return "ERR " + err.name; }`),
+    write: (folder, name, text) =>
+      inExt(`const dir = await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(folder)}); await vault.writeFile(dir, ${JSON.stringify(name)}, ${JSON.stringify(text)}); return true;`),
   };
   const pad = (n) => String(n).padStart(2, "0");
   const now = new Date();
@@ -258,14 +260,21 @@ try {
   const beforeAgain = keywordRequests.length;
   await ra.click(".save");
   await waitState(ra, "이미 남긴 글");
-  check("같은 글을 다시 남기면 묻는다 (모델은 부르지 않는다)", (await saveState(ra)) === `이미 남긴 글입니다: ${fileA}. 덮어쓸까요?` && (await ra.text(".saveaction")) === "덮어쓰기" && keywordRequests.length === beforeAgain, `${await saveState(ra)} / ${await ra.text(".saveaction")}`);
+  check("같은 글을 다시 남기면 묻는다 (모델은 부르지 않는다)", (await saveState(ra)) .startsWith(`이미 남긴 글입니다: ${fileA}. 덮어쓸까요? 내 메모와 덧붙인 글은 남고`) && (await ra.text(".saveaction")) === "덮어쓰기" && keywordRequests.length === beforeAgain, `${await saveState(ra)} / ${await ra.text(".saveaction")}`);
   check("묻는 동안 노트는 그대로다", (await vault.read(FOLDER, fileA)) === noteA);
+  // 그 사이에 Obsidian 에서 고쳤다: 며칠 전에 남긴 글이고, 절과 속성과 끝의 글을 직접 덧붙였다.
+  const edited = noteA.replace(`saved: ${today}`, "saved: 2026-01-02\nstatus: 읽음").replace("\n## 원문\n", "\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n## 원문\n") + "\n끝에 덧붙인 글\n";
+  await vault.write(FOLDER, fileA, edited);
+  await ra.memo("다시 읽고 적은 메모");
   nextKeywords = "I cannot help with that request because it is unclear to me.";
   await ra.click(".saveaction");
   await waitState(ra, "남겼습니다");
   check("키워드를 못 받아도 남기고, 그렇게 알린다", (await saveState(ra)) === `남겼습니다: ${fileA}\n키워드는 뽑지 못했습니다.`, await saveState(ra));
   const noteA2 = await vault.read(FOLDER, fileA);
-  check("덮어쓰기를 누르면 그 파일에 다시 쓴다 (새 파일을 만들지 않는다)", (await vault.list(FOLDER)).length === 2 && noteA2.startsWith(`---\nurl: "${urlA}"\nsaved: ${today}\n---\n## 한 줄\n`), noteA2.slice(0, 120));
+  check("덮어쓰기를 누르면 그 파일에 다시 쓴다 (새 파일을 만들지 않는다)", (await vault.list(FOLDER)).length === 2 && noteA2.includes("\n## 한 줄\n"), noteA2.slice(0, 120));
+  check("덮어써도 처음 날짜, 태그, 직접 더한 속성이 남고 새 메모가 들어간다", noteA2.startsWith(`---\nurl: "${urlA}"\nsaved: 2026-01-02\ntags:\n  - LLM\n  - AI-safety\nstatus: 읽음\n---\n## 내 메모\n\n다시 읽고 적은 메모\n\n## 한 줄\n`), noteA2.slice(0, 220));
+  check("덮어써도 직접 만든 절과 끝에 덧붙인 글이 남는다 (원문은 한 번만)", noteA2.includes("\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n") && noteA2.endsWith("\n\n끝에 덧붙인 글\n") && noteA2.split("BODYMARK1").length === 2, noteA2.slice(-300));
+  await ra.memo("");
 
   // ===== [7] 공유용 복사 =====
   await step("[7] 공유용 복사", a);

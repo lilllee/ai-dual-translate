@@ -63,7 +63,39 @@ test("덮어쓰기: 그 파일에 다시 쓴다 (새 파일을 만들지 않는�
   assert.equal(result.file, "옛 이름.md");
   const dir = await root.getDirectoryHandle("읽은 글");
   assert.deepEqual(dir.names(), ["옛 이름.md"]);
-  assert.ok(dir.read("옛 이름.md").includes("saved: 2026-12-04"));
+  assert.ok(dir.read("옛 이름.md").includes("saved: 2026-12-01\n")); // 처음 남긴 날짜
+});
+test("덮어쓰기: 메모, 직접 만든 절과 속성, 태그, 끝에 덧붙인 글을 지킨다", async () => {
+  const root = fakeDir();
+  const first = await saveArticleNote(base(root, { memo: "써먹자", now: new Date(2026, 11, 1) }));
+  const dir = await root.getDirectoryHandle("읽은 글");
+  const mine = dir.read(first.file)
+    .replace("  - RAG\n", "  - RAG\n  - 일/검색\nstatus: 읽음\n")
+    .replace("\n## 원문\n", "\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n## 원문\n") + "\n내가 끝에 붙인 글\n";
+  await writeFile(dir, first.file, mine);
+  const result = await saveArticleNote(base(root, { overwrite: true, insight: "## 한 줄\n새 요점.", askKeywords: async () => "Rust" }));
+  assert.equal(result.file, first.file);
+  assert.deepEqual(result.keywords.includes("Rust") && result.keywords.includes("LLM"), true);
+  assert.equal(
+    dir.read(first.file),
+    '---\nurl: "https://e.com/a"\nsaved: 2026-12-01\ntags:\n  - LLM\n  - RAG\n  - 일/검색\n  - Rust\nstatus: 읽음\n---\n' +
+      "## 내 메모\n\n써먹자\n\n## 한 줄\n새 요점.\n\n## 내 생각\n\n[[다른 노트]]와 이어진다\n\n## 원문\n\n본문.\n\n내가 끝에 붙인 글\n",
+  );
+});
+test("덮어쓰기: 키워드를 못 받으면 있던 태그를 그대로 둔다", async () => {
+  const root = fakeDir({ "읽은 글": fakeDir({ "옛.md": ours("https://e.com/a", ["LLM"]) }) });
+  const result = await saveArticleNote(base(root, { overwrite: true, askKeywords: async () => { throw new Error("off"); } }));
+  assert.equal(result.keywordsFailed, true);
+  assert.ok((await root.getDirectoryHandle("읽은 글")).read("옛.md").includes("tags:\n  - LLM\n---\n"));
+});
+test("덮어쓰기: 있던 노트를 읽지 못하면 덮지 않는다", async () => {
+  const text = ours("https://e.com/a", ["LLM"]);
+  const dir = fakeDir({ "옛.md": text });
+  const getFileHandle = dir.getFileHandle;
+  dir.getFileHandle = async (...args) => ({ ...(await getFileHandle(...args)), getFile: async () => { throw new DOMException("busy", "NotReadableError"); } });
+  const result = await saveArticleNote(base(fakeDir({ "읽은 글": dir }), { overwrite: true }));
+  assert.equal(result.code, "WRITE_FAILED");
+  assert.equal(dir.read("옛.md"), text);
 });
 test("같은 이름의 남의 파일은 덮지 않는다", async () => {
   const root = fakeDir({ "읽은 글": fakeDir({ "2026-12-04 Hello.md": "# 내가 쓴 노트" }) });
