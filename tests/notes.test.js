@@ -347,7 +347,7 @@ test("노트: 제목 전체, 글쓴이, 발행일을 머리말에 적고, 모르
 test("물을 때 줄 노트: 메모·정리·직접 만든 절만 꺼내고 원문과 관련 글은 뺀다", () => {
   const note = again("", { title: "전체 제목: 끝까지", memo: "내 생각", related: [{ file: "A.md", shared: ["LLM"] }] }).replace("\n## 관련 글", "\n## 따로 적은 절\n\n이어진다\n\n## 관련 글");
   const digest = digestNote("2026-12-20 전체 제목.md", note);
-  assert.deepEqual({ ...digest, text: undefined }, { file: "2026-12-20 전체 제목.md", title: "전체 제목: 끝까지", date: "2026-12-20", url: "https://e.com/a", source: "", keywords: ["LLM"], text: undefined });
+  assert.deepEqual({ ...digest, text: undefined }, { file: "2026-12-20 전체 제목.md", title: "전체 제목: 끝까지", date: "2026-12-20", url: "https://e.com/a", source: "", keywords: ["LLM"], gist: "## 한 줄\n새 요점.", text: undefined });
   assert.equal(digest.text, "## 내 메모\n\n내 생각\n\n## 한 줄\n새 요점.\n\n## 따로 적은 절\n\n이어진다");
   assert.equal(digestNote("2026-12-04 옛 노트.md", '---\nurl: "https://e.com"\n---\n글\n').title, "옛 노트"); // 제목 속성이 없는 옛 노트
   assert.equal(digestNote("일기.md", "그냥 글"), null);

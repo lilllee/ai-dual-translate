@@ -2,6 +2,13 @@
 
 Versions are bumped in `manifest.json` and `package.json` together (a test checks that they match).
 
+## 0.29.0 — 2026-12-31
+
+- **Insights are compared with what you read before.** When a notes folder is set up, related notes are looked up as soon as the insights are ready, and the panel shows which earlier article makes the same point, a different one, or adds something. Nothing is shown when no article really connects. The result is saved under `## Related`. This sends the insights of up to eight related notes (not your own lines) to the analysis model; it is on by default and can be turned off under **Save to Obsidian** in the settings.
+- **Insights say more.** Each one now gives the ground and what follows from it, instead of repeating its bold claim in other words.
+- **Better quotes.** The sentences worth quoting have to make sense on their own; introductions, instructions and repetitions of the title are left out.
+- Related notes that you turned into ordinary Markdown links are recognized when the page is saved again, instead of being kept as a duplicate.
+
 ## 0.28.2 — 2026-12-23
 
 - Fewer repeated requests: when a model puts the paragraph separator at the end of a line instead of on its own line, the reply is now used as it is instead of asking for each paragraph again.

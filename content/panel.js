@@ -33,6 +33,8 @@
   let askScope = "ask"; // 묻기 탭에서 마지막으로 고른 쪽 ("ask" 이 글 | "notes" 전에 읽은 글)
   let savedBefore = null; // 이 글을 전에 남긴 적이 있으면 { same, date }
   let later = false; // 나중에 다시 볼 글로 표시해 남길지
+  // 인사이트를 전에 읽은 글과 비교한 것: { entry: 어느 답의 것인지, asking: 기다리는 Promise, keywords, links }. 답을 다시 만들면 버려진다.
+  let compared = null;
   let keepAsked = null; // 묻고 답한 것도 노트에 남길지. null 이면 아직 고르지 않았다: 묻기 탭에서는 남기고, 정리 탭에서는 남기지 않는다
   let quote = ""; // 글에서 골라 온 부분: 다음 질문에 붙는다 (묻기 탭)
 
@@ -123,6 +125,7 @@
     savedBefore = null;
     later = false;
     keepAsked = null;
+    compared = null;
     quote = "";
     originState = "idle";
   }
@@ -140,13 +143,7 @@
     return node;
   }
 
-  function build() {
-    host = el("div", { class: "notranslate dualtr-panel-host", translate: "no" });
-    // 페이지의 스타일이 이 요소에 닿아도 자리와 크기가 바뀌지 않게 한다.
-    host.style.cssText =
-      "all: initial !important; position: fixed !important; top: 0 !important; right: 0 !important;" +
-      "bottom: 0 !important; max-width: 100% !important; z-index: 2147483647 !important; display: block !important;";
-    const root = host.attachShadow({ mode: "open" });
+  function addStyles(root) {
     try {
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(config.panelCss);
@@ -154,6 +151,16 @@
     } catch {
       root.append(el("style", { text: config.panelCss }));
     }
+  }
+
+  function build() {
+    host = el("div", { class: "notranslate dualtr-panel-host", translate: "no" });
+    // 페이지의 스타일이 이 요소에 닿아도 자리와 크기가 바뀌지 않게 한다.
+    host.style.cssText =
+      "all: initial !important; position: fixed !important; top: 0 !important; right: 0 !important;" +
+      "bottom: 0 !important; max-width: 100% !important; z-index: 2147483647 !important; display: block !important;";
+    const root = host.attachShadow({ mode: "open" });
+    addStyles(root);
 
     ui = {
       tabs: {},
@@ -398,7 +405,7 @@
       // 인사이트의 첫 답: 인용("기억할 문장")이 정말 원문에 있는지 맞춰 보고, 없는 것은 뺀다.
       // 모델이 지어낸 문장이 원문의 말처럼 화면과 노트에 남으면 안 된다. 다 온 뒤에 한 번만 한다 (쓰는 중에는 문장이 아직 덜 왔다).
       // 오류로 끊긴 답도 가린다: 온 데까지는 화면에 남고 복사할 수 있다.
-      if (target === "insight" && thread[0] === entry && entry.content && article?.text) entry.content = keepRealQuotes(entry.content, article.text);
+      if (target === "insight" && thread[0] === entry && entry.content && article?.text) entry.content = keepRealQuotes(entry.content, article.text, { title: article.title });
       // 새로 받은 정리는 아직 노트에 없다: "남겼습니다"를 그대로 두면 이것까지 남은 줄 안다.
       if (state === "done" && target !== "notes") {
         const unsaved = (thread[0] === entry && !asks(target)) || keepsAsked();
@@ -439,6 +446,7 @@
       } else if (message.type === "done") {
         entry.cached = !!message.cached; // 앞서 만든 답을 다시 보여 준 것
         finish("done");
+        if (target === "insight" && thread[0] === entry && threads.insight === thread) void compareWithNotes(entry);
       } else if (message.type === "error") {
         finish("error", message.message, message.code);
       }
@@ -556,6 +564,40 @@
     }
   }
 
+  // ---------- 전에 읽은 글과 비교 (인사이트 탭) ----------
+
+  // 인사이트가 다 오면, 태그가 겹치는 노트와 견주어 같은 말·다른 말을 하는 글을 찾는다. 폴더를 고르지 않았거나 설정에서 껐으면 아무 일도 없다.
+  async function compareWithNotes(entry) {
+    const { pageUrl, source, title } = article;
+    const mine = (compared = { entry, keywords: null, links: [] });
+    mine.asking = askLong({ type: "dualtr:compare", url: pageUrl, source, title, insight: entry.content });
+    const found = await mine.asking;
+    mine.asking = null;
+    mine.keywords = found?.keywords ?? null;
+    mine.links = found?.links ?? [];
+    if (!ui || compared !== mine || mode !== "insight" || mine.links.length === 0) return;
+    // 단추 줄 위에 끼워 넣기만 한다: 통째로 다시 그리면 읽으며 골라 둔 글이 풀린다.
+    const bar = ui.thread.querySelector(".savebar");
+    if (bar) bar.before(comparedList());
+    else draw();
+  }
+
+  // 비교한 것을 인사이트 바로 아래에 보인다. 이어지는 글이 없으면 아무것도 보이지 않는다.
+  // 닫힌 Shadow DOM 안에 그린다: 패널은 페이지의 스크립트가 들여다볼 수 있는데, 이것은 누르지 않아도 뜨는, 내가 전에 읽은 글의 제목이다.
+  function comparedList() {
+    const links = compared?.entry === threads.insight[0] ? compared.links : [];
+    if (links.length === 0) return "";
+    const items = links.map(({ title, url, date, kind, why }) =>
+      el("li", {}, el("p", { class: "comparedto" }, noteLink(title, url), el("span", { class: "relatedwhy", text: date })), el("p", {}, el("b", { text: COMPARED[kind] }), ` ${why}`)),
+    );
+    const box = el("div", { class: "compared" });
+    const root = box.attachShadow({ mode: "closed" });
+    addStyles(root);
+    root.append(el("section", { class: "related" }, el("p", { class: "relatedhead comparedhead", text: t("comparedTitle") }), el("ul", {}, ...items)));
+    return box;
+  }
+  const COMPARED = { same: t("comparedSame"), differs: t("comparedDiffers"), adds: t("comparedAdds") };
+
   // ---------- 남기기 · 공유용 복사 (요약 · 분석 · 인사이트 탭) ----------
 
   // 단추 줄은 그 탭의 첫 답이 다 온 뒤에만 붙는다.
@@ -600,7 +642,9 @@
       el("div", { class: "saveactions" }, save, mode === "ask" ? "" : share),
       el("p", { class: "savestate", role: "status", text: noteStatus() }),
     );
-    if (note.state === "saved" && note.related.length > 0) bar.append(relatedList());
+    // 비교해서 바로 위에 보인 글은 다시 적지 않는다.
+    const related = note.state === "saved" ? note.related.filter((entry) => !(mode === "insight" && entry.why)) : [];
+    if (related.length > 0) bar.append(relatedList(related));
     const action = noteAction();
     if (action) {
       const button = el("button", { type: "button", class: "saveaction", text: action.label });
@@ -631,8 +675,8 @@
   }
 
   // 방금 남긴 글과 태그가 겹치는, 전에 읽은 글. 누르면 그 글의 원문이 새 탭에 열린다 (잊고 있던 글을 다시 보게).
-  function relatedList() {
-    const items = note.related.map((entry) => {
+  function relatedList(related) {
+    const items = related.map((entry) => {
       const title = noteLink(entry.title, entry.url);
       const why = [entry.date, entry.shared.join(", ")].filter(Boolean).join("  ");
       return el("li", {}, title, el("span", { class: "relatedwhy", text: why }));
@@ -685,6 +729,16 @@
     }
   }
 
+  // 모델이 답할 때까지 기다리는 부탁. 그동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
+  async function askLong(message) {
+    const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
+    try {
+      return await ask(message);
+    } finally {
+      clearInterval(heartbeat);
+    }
+  }
+
   async function openSettings() {
     if (!(await ask({ type: "dualtr:openOptions" }))?.reloaded) return;
     note = { state: "error", code: "RELOADED" };
@@ -717,11 +771,13 @@
     const asked = keepsAsked() ? askedPairs() : [];
     const mine = (note = { state: "saving" });
     drawSaveBar();
-    // 키워드를 묻는 동안 백그라운드(service worker)가 잠들지 않게 깨워 둔다 (답 받을 때와 같은 까닭).
-    const heartbeat = setInterval(() => ask({ type: "dualtr:ping" }), 20000);
     const { title, text, truncated, chars, totalChars, pageUrl, source, author, published, introChars } = article;
-    const result = await ask({ type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published, introChars, quoteLinks: !pdfView }, insight, asked, memo, later, overwrite });
-    clearInterval(heartbeat);
+    const message = { type: "dualtr:saveNote", url: pageUrl, article: { title, text, truncated, chars, totalChars, source, author, published, introChars, quoteLinks: !pdfView }, insight, asked, memo, later, overwrite };
+    // 전에 읽은 글과 비교하면서 받아 둔 키워드와 이어지는 글을 함께 남긴다. 비교하는 중이면 기다린다: 같은 키워드를 두 번 묻지 않는다.
+    const linked = compared?.entry === threads.insight[0] ? compared : null;
+    await linked?.asking;
+    if (note !== mine) return;
+    const result = await askLong(linked?.keywords ? { ...message, keywords: linked.keywords, links: linked.links } : message);
     if (note !== mine) return; // 그 사이에 다른 글로 넘어갔거나 답을 다시 만들었다
     if (result?.ok) note = { state: "saved", file: result.file, keywords: result.keywords ?? [], keywordsFailed: !!result.keywordsFailed, related: result.related ?? [] };
     else if (result?.code === "EXISTS") note = { state: "exists", file: result.file };
@@ -830,6 +886,7 @@
       if (mode === "ask" && threads.ask.length === 0) ui.thread.append(el("p", { class: "hint", text: t("askHint") }));
       threads[mode].forEach((entry, index) => {
         ui.thread.append(entryNode(entry));
+        if (index === 0 && mode === "insight") ui.thread.append(comparedList());
         if (index === 0 && !asks(mode) && article.pageUrl && firstAnswer(mode)) ui.thread.append(saveBar());
       });
       if (askBarReady()) ui.thread.append(saveBar());

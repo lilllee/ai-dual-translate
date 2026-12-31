@@ -550,6 +550,26 @@ header {
 .saveaction {
   margin-top: 8px;
 }
+/* 인사이트 아래: 전에 읽은 글과 비교 (닫힌 Shadow DOM 안). 글마다 제목 한 줄, 그 아래에 어떻게 이어지는지 */
+.compared {
+  display: block;
+  margin-top: 16px;
+}
+.compared + .savebar {
+  margin-top: 8px;
+}
+.comparedhead {
+  font-weight: 700; /* 답의 소제목(h3)과 같은 무게 */
+}
+.comparedto,
+.comparedto + p {
+  margin: 0;
+}
+.comparedto .relatedwhy {
+  display: inline;
+  margin-left: 8px;
+  white-space: nowrap;
+}
 /* 남긴 뒤: 태그가 겹치는, 전에 읽은 글 */
 .related {
   margin-top: 12px;

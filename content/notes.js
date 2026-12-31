@@ -15,6 +15,8 @@
   const KEYWORD_MAX_WORDS = 5; // 이보다 길면 키워드가 아니라 문장이다
   const KEYWORDS_MAX = 7;
   const RELATED_MAX = 3; // 노트에 잇는 관련 글 수: 많으면 읽지 않는다
+  const LINK_KINDS = ["same", "differs", "adds"]; // 전에 읽은 글과 이어지는 모양: 같은 말, 다른 말, 빈 곳을 채우는 말 (lib/prompts.js 의 COMPARE_SYSTEM)
+  const WHY_MAX = 300;
   const RARE_SHARE = 0.04; // 이만큼의 노트에만 붙은 태그가 드문 태그다 (노트가 적을 때는 한 글에만 붙은 태그)
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -63,8 +65,8 @@
   // 노트 안의 고정 문구. 화면 문구(i18n.js)가 아니라 노트의 내용이라, 번역할 언어를 따른다: 한국어면 한국어, 그 밖에는 영어.
   // insight, summary, analysis: 그 답이 써 온 소제목 (lib/prompts.js). 옛 버전의 이름도 둔다: 그때 남긴 노트를 덮어쓸 때 옛 정리가 남지 않게.
   const NOTE_LABELS = {
-    English: { keywords: "Keywords", memo: "My note", asked: "Questions and answers", explain: "Explain this part", jump: "Find it on the page", related: "Related", original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"], summary: ["One-line summary", "Key points", "Worth knowing"], analysis: ["Main claim", "How it is supported", "Strengths", "Weak points and gaps", "Takeaway"] },
-    Korean: { keywords: "키워드", memo: "내 메모", asked: "묻고 답한 것", explain: "이 부분 설명", jump: "원문에서 보기", related: "관련 글", original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"], summary: ["한 줄 요약", "핵심 내용", "알아둘 점"], analysis: ["핵심 주장", "근거", "강점", "약점과 빈틈", "정리"] },
+    English: { keywords: "Keywords", memo: "My note", asked: "Questions and answers", explain: "Explain this part", jump: "Find it on the page", related: "Related", kinds: ["Same point", "Different point", "Adds to it"], original: "Original", truncated: "Only the first {chars} characters are kept (of {total}).", insight: ["In one line", "Insights", "Worth quoting", "What to take away", "To try"], summary: ["One-line summary", "Key points", "Worth knowing"], analysis: ["Main claim", "How it is supported", "Strengths", "Weak points and gaps", "Takeaway"] },
+    Korean: { keywords: "키워드", memo: "내 메모", asked: "묻고 답한 것", explain: "이 부분 설명", jump: "원문에서 보기", related: "관련 글", kinds: ["같은 점", "다른 점", "이어지는 점"], original: "원문", truncated: "앞 {chars}자만 담았습니다 (전체 {total}자).", insight: ["한 줄", "인사이트", "기억할 문장", "배울 점", "해 볼 것"], summary: ["한 줄 요약", "핵심 내용", "알아둘 점"], analysis: ["핵심 주장", "근거", "강점", "약점과 빈틈", "정리"] },
   };
   // 요약과 분석의 첫 소제목: 옛 노트에 이것이 있으면 그 답을 남긴 적이 있는 노트다.
   const NOTE_FIRST = Object.fromEntries(["summary", "analysis"].map((kind) => [kind, Object.values(NOTE_LABELS).map((labels) => labels[kind][0])]));
@@ -281,7 +283,8 @@
   // 정리와 원문은 따로 다듬는다: 각자 끝에서 코드 블록이 닫히므로 서로 새지 않는다.
   //   memo: 사용자가 적은 메모. 맨 앞에 둔다 (나중에 다시 열었을 때 내 생각이 먼저 보이게).
   //         메모도 다듬는다: 패널은 웹 페이지 안에 있어서, 메모 칸의 글도 그 페이지가 바꿔 놓을 수 있다.
-  //   related: 전에 읽은 관련 글 [{ file, shared }] (relatedNotes 가 고른 것). 정리와 원문 사이에 링크로 적는다.
+  //   related: 전에 읽은 관련 글 [{ file, shared, kind, why }] (linkedFirst 가 고른 것). 정리와 원문 사이에 링크로 적는다.
+  //            비교한 글이면 어떻게 이어지는지(kind, why)를 그 아래에 적는다: 이것은 모델이 쓴 글이라 다듬는다.
   //            이 링크는 우리가 폴더의 파일 이름으로 만든 것이라 다듬지 않는다 (다듬으면 링크가 글자가 된다).
   //   asked: 묻고 답한 것 [{ question, quote, answer }] (남기기로 골랐을 때만)
   //   previous: 덮어쓸 노트의 글 (새 노트면 ""). 사용자가 적은 것을 여기서 옮겨 온다. 그 글은 다듬지 않는다:
@@ -303,7 +306,9 @@
     });
     const known = new Set(kept.tags.map(lower));
     const tags = [...kept.tags, ...uniqueTags(keywords).filter((tag) => !known.has(lower(tag)))];
-    const links = related.filter((note) => linkable(note.file)).map((note) => `- [[${stemOf(note.file)}]] (${uniqueTags(note.shared ?? []).join(", ")})`);
+    const links = related
+      .filter((note) => linkable(note.file))
+      .flatMap((note) => [`- [[${stemOf(note.file)}]] (${uniqueTags(note.shared ?? []).join(", ")})`, ...(note.why ? [`  - **${labels.kinds[LINK_KINDS.indexOf(note.kind)]}**: ${sanitizeNoteBody(oneSpace(note.why))}`] : [])]);
 
     // 우리가 채우는 속성. 덮어쓸 노트에 같은 이름이 있으면 그것을 이 자리에 그대로 둔다: 사용자가 고쳐 적었을 수 있다.
     const property = (name, value) => {
@@ -406,6 +411,19 @@
     });
   }
 
+  // "관련 글" 절에서 우리가 쓴 줄: [[이름]] (태그), 그 아래의 "다른 점: …", 그리고 GitHub 에서도 눌리게 [이름](이름.md) (태그) 로 바꿔 둔 것.
+  const RELATED_WHY = new RegExp(`^\\s+- \\*\\*(?:${labelsOf("kinds").join("|")})\\*\\*: `);
+  function isRelatedLine(line) {
+    if (/^- \[\[[^\]]+\]\] \([^)]*\)$/.test(line) || RELATED_WHY.test(line)) return true;
+    const [, name, href] = /^- \[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\.md\) \([^)]*\)$/.exec(line) ?? [];
+    if (!href) return false;
+    try {
+      return decodeURIComponent(href) === name.replace(/\\(.)/g, "$1");
+    } catch {
+      return false;
+    }
+  }
+
   // memo, insight, asked, original: 새로 쓸 것 (다듬은 글). 옛 노트와 합친 것을 돌려준다.
   function keepFromNote(previous, { memo, insight, asked, original }) {
     const kept = { saved: "", tags: [], properties: [], top: "", memo, insight, asked: asked.join("\n\n"), sections: [], links: [], original };
@@ -461,7 +479,7 @@
     kept.links = mine
       .filter((section) => labelsOf("related").includes(section.title))
       .flatMap((section) => bodyOf(section).split("\n"))
-      .filter((line) => line.trim() && !/^- \[\[[^\]]+\]\] \([^)]*\)$/.test(line.trimEnd()));
+      .filter((line) => line.trim() && !isRelatedLine(line.trimEnd()));
 
     if (at >= 0) {
       const old = [...sections[at].lines.slice(1), ...sections.slice(at + 1).flatMap((section) => section.lines)].join("\n").trim();
@@ -502,7 +520,11 @@
     return items.map((item) => yamlString(item.trim()));
   }
 
+  // 비교에 쓸 절: 인사이트의 한 줄·인사이트(옛 이름 "배울 점"), 요약의 한 줄 요약·핵심 내용, 분석의 핵심 주장.
+  const GIST_TITLES = [["insight", [0, 1, 3]], ["summary", [0, 1]], ["analysis", [0]]].map(([kind, picked]) => Object.values(NOTE_LABELS).flatMap((labels) => picked.map((i) => labels[kind][i])));
+
   // 노트에서 모델에게 줄 부분만 꺼낸다: 내 메모, 정리, 직접 만든 절. 원문과 관련 글 목록은 뺀다 (길고, 답의 근거는 정리에 있다).
+  //   gist: 다른 글과 비교할 때 줄 부분. 글이 말한 것만 담는다: 내 메모, 묻고 답한 것, 직접 만든 절은 넣지 않는다.
   // 확장이 만든 노트가 아니면 null.
   function digestNote(name, text) {
     const head = readNoteHead(text);
@@ -512,13 +534,17 @@
     const field = (key) => yamlString(lines.slice(1, end).find((line) => line.toLowerCase().startsWith(`${key}:`))?.slice(key.length + 1).trim() ?? "");
     const sections = splitSections(lines.slice(end + 1).join("\n"));
     const at = sections.findIndex((section) => labelsOf("original").includes(section.title));
-    const body = (at < 0 ? sections : sections.slice(0, at))
-      .filter((section) => !labelsOf("related").includes(section.title))
-      .map((section) => section.lines.filter((line) => !QUOTE_LINK.test(line)).join("\n").trim())
-      .filter(Boolean)
-      .join("\n\n");
+    const said = at < 0 ? sections : sections.slice(0, at);
+    const join = (chosen) =>
+      chosen
+        .map((section) => section.lines.filter((line) => !QUOTE_LINK.test(line)).join("\n").trim())
+        .filter(Boolean)
+        .join("\n\n");
+    const body = join(said.filter((section) => !labelsOf("related").includes(section.title)));
+    // 인사이트가 있으면 그것으로, 없으면 요약, 그것도 없으면 분석으로.
+    const gist = GIST_TITLES.map((titles) => said.filter((section) => titles.includes(section.title))).find((found) => found.length > 0);
     const dated = /^(\d{4}-\d{2}-\d{2}) (.+)$/.exec(stemOf(name));
-    return { file: name, title: field("title") || (dated ? dated[2] : stemOf(name)), date: field("saved") || (dated ? dated[1] : ""), url: head.url, source: field("source"), keywords: head.keywords, text: body };
+    return { file: name, title: field("title") || (dated ? dated[2] : stemOf(name)), date: field("saved") || (dated ? dated[1] : ""), url: head.url, source: field("source"), keywords: head.keywords, text: body, gist: join(gist ?? []) };
   }
 
   // 지금 보는 글을 남긴 적이 있는지: { same, date } 또는 null. notes: digestNote 한 것들.
@@ -590,7 +616,8 @@
   // 태그가 하나만 겹친 글은 그 태그가 드물 때만 잇는다: 여러 글에 붙은 "AI-Safety" 하나로는 음성 모델 글과 국제 정치 글이 이어진다.
   // 겹치는 태그가 많은 순. 같으면 드문 태그가 겹친 글이 먼저다 (어디에나 붙는 태그보다 몇 글에만 붙은 태그가 더 많이 알려 준다).
   // 그것도 같으면 최근 글 (이름 앞의 날짜).
-  function relatedNotes(notes, keywords, { url = "", max = RELATED_MAX } = {}) {
+  // loose: 흔한 태그 하나만 겹친 글도 넣는다 (비교할 때: 정말 이어지는지는 모델이 읽고 가린다).
+  function relatedNotes(notes, keywords, { url = "", max = RELATED_MAX, loose = false } = {}) {
     const mine = uniqueTags(keywords);
     const self = url ? noteKey(url) : null;
     const others = notes.filter((note) => !(self && noteKey(note.url) === self));
@@ -604,7 +631,7 @@
       if (!linkable(note.name)) continue;
       const has = new Set(note.keywords.map(lower));
       const shared = mine.filter((tag) => has.has(lower(tag)));
-      if (shared.length === 0 || (shared.length === 1 && !rareTag(shared[0]))) continue;
+      if (shared.length === 0 || (!loose && shared.length === 1 && !rareTag(shared[0]))) continue;
       const dated = /^(\d{4}-\d{2}-\d{2}) (.+)$/.exec(stemOf(note.name));
       found.push({
         rare: shared.reduce((sum, tag) => sum + 1 / spread.get(lower(tag)), 0),
@@ -616,6 +643,38 @@
       .sort((a, b) => b.note.shared.length - a.note.shared.length || b.rare - a.rare || newerFirst(a, b))
       .slice(0, max)
       .map((entry) => entry.note);
+  }
+
+  // 노트에 적을 관련 글을 셋까지 고른다: 비교에서 이어진 글이 먼저이고, 남는 자리는 태그가 겹치는 글(relatedNotes 의 순서)로 채운다.
+  //   links: 비교에서 이어진 글 [{ file, kind, why }]. 지금 폴더에서 다시 고른 것(candidates)에 없는 글은 잇지 않는다 (그 사이에 지웠거나 이름을 바꿨다).
+  //   candidates: 비교할 때처럼 넓게 고른 것 (relatedNotes 의 loose)
+  function linkedFirst(related, links, candidates = related) {
+    const linked = (Array.isArray(links) ? links : [])
+      .filter((link) => LINK_KINDS.includes(link?.kind) && typeof link.why === "string" && link.why.trim())
+      .flatMap(({ file, kind, why }) => candidates.filter((note) => note.file === file).map((note) => ({ ...note, kind, why: why.slice(0, WHY_MAX) })));
+    const taken = new Set(linked.map((note) => note.file));
+    return [...linked, ...related.filter((note) => !taken.has(note.file))].slice(0, RELATED_MAX);
+  }
+
+  // 비교를 부탁한 답에서 이어지는 글을 꺼낸다: [{ index, kind, why }]. 한 줄에 하나씩 "번호 | 제목 | 종류 | 질문 | 문장".
+  //   titles: 물어본 글의 제목들. 작은 모델은 번호를 잘못 적곤 한다: 제목까지 맞는 것만 믿고, 어긋나면 제목을 따른다.
+  // 질문은 버린다: 두 글이 정말 같은 물음에 답하는지 모델이 먼저 따져 보게 하려고 적게 한 것이다.
+  function parseLinks(answer, titles) {
+    const said = String(answer ?? "").replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "");
+    const names = titles.map(skeleton);
+    const matches = (name, title) => !!name && !!title && (name === title || (title.length >= QUOTE_MIN && name.startsWith(title)));
+    const links = new Map();
+    for (const line of said.split(/\r?\n/)) {
+      const parts = line.split("**").join("").replace(/^\s*[-*]\s+/, "").split("|").map(oneSpace);
+      const at = parts.findLastIndex((part, i) => i < parts.length - 1 && LINK_KINDS.includes(part.toLowerCase()));
+      const why = parts.at(-1).slice(0, WHY_MAX);
+      if (at < 2 || !why) continue;
+      const title = skeleton(parts.slice(1, at).join("|"));
+      const number = Number(parts[0]) - 1;
+      const index = matches(names[number], title) ? number : names.findIndex((name) => matches(name, title));
+      if (index >= 0 && !links.has(index)) links.set(index, { index, kind: parts[at].toLowerCase(), why });
+    }
+    return [...links.values()].slice(0, RELATED_MAX);
   }
 
   // ---------- 키워드 ----------
@@ -846,10 +905,13 @@
   // 모델이 지어낸 문장이 노트에 원문의 말처럼 남으면 안 된다. 절의 제목이 무엇이든(언어가 달라도) 인용 줄만 보고 가린다.
   // 남긴 인용 뒤의 괄호 줄은 그 번역이다. 모델마다 적는 모양이 달라서(> 를 붙이거나 안 붙이거나, 빈 줄을 두거나, 같은 줄 끝에 적거나)
   // 한 가지로 고쳐 쓴다: 인용, 빈 인용 줄, 번역. 빼낸 인용 뒤의 괄호 줄은 그 번역이므로 함께 뺀다. 인용이 다 빠진 절은 제목도 뺀다.
-  function keepRealQuotes(insight, text) {
+  // title: 글의 제목. 제목을 되풀이한 인용도 뺀다: 노트의 이름에 이미 있어서 따로 기억할 것이 없다.
+  function keepRealQuotes(insight, text, { title = "" } = {}) {
     const source = String(insight ?? "");
     if (!/^[ \t]*>/m.test(source)) return source;
     const body = skeleton(text);
+    const name = ` ${skeleton(title)} `;
+    const repeatsTitle = (quote) => name.includes(` ${skeleton(quote)} `);
     const out = [];
     let fence = null; // 코드 블록 안이면 그 울타리의 글자
     let last = null; // 방금 남긴 인용: 그 뒤의 괄호 줄을 번역으로 받는다
@@ -929,12 +991,13 @@
         pass(line);
         continue;
       }
-      if (quoteIsReal(content, body)) {
+      const real = quoteIsReal(content, body);
+      const tail = real ? null : splitTail(content, body);
+      if ((real || tail) && repeatsTitle(tail?.quote ?? content)) {
+        drop();
+      } else if (real) {
         keep(content);
-        continue;
-      }
-      const tail = splitTail(content, body);
-      if (tail) {
+      } else if (tail) {
         keep(tail.quote);
         translate(tail.translation);
       } else {
@@ -975,6 +1038,8 @@
     oneLineOf,
     shareText,
     relatedNotes,
+    linkedFirst,
+    parseLinks,
     keepRealQuotes,
   };
 })();

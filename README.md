@@ -64,7 +64,7 @@ If you would rather not have the panel cover the article, choose **In the browse
 The first summary or analysis of an article is remembered the same way. **Regenerate** asks the model again.
 Summaries, analysis and insights are written by the **Analysis** model picked in the popup (it can differ from the translation model: see "Translation model and analysis model" below). Its name is shown at the top of the panel.
 
-**Insights** pulls out what you would want to remember later: one line, three or four insights, and a sentence worth quoting. It is not a summary: instead of shortening what the text says, it picks what is not obvious, what goes against a common assumption, and what you can carry over to your own work, and the bold start of each bullet is a claim rather than a topic ("Attention is the bottleneck", not "Bottleneck"). The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
+**Insights** pulls out what you would want to remember later: one line, three or four insights, and a sentence worth quoting. It is not a summary: instead of shortening what the text says, it picks what is not obvious, what goes against a common assumption, and what you can carry over to your own work, and the bold start of each bullet is a claim rather than a topic ("Attention is the bottleneck", not "Bottleneck"). The ground for it and what follows from it come after. The model decides for itself whether the text is technical or an opinion piece and picks accordingly.
 **Worth quoting** is one or two sentences copied from the text as written, with a translation underneath. **Find it on the page** scrolls to the sentence and selects it. The note gets a link that opens the article at that place (not for PDFs). The extension checks each one against the article and removes any that is not there word for word (made up or reworded by the model), in the panel and in the note. A quote can therefore disappear once the answer has finished.
 When a word of some other language slips into an answer (a Chinese word in a Korean summary, say), only that piece is sent back to the model once to be rewritten. Words that are in the article, quotes and code are left alone. Stray English words are not detected.
 **Copy to share**, under the answer, puts three lines on the clipboard — title, the one line, address — to paste into a chat. If you wrote a note of your own, it goes on the line after the title.
@@ -102,6 +102,7 @@ tags:
 (only if you chose to save them)
 ## Related
 - [[2026-11-20 Something you read before]] (LLM)
+  - **Different point**: the earlier article says …, while this one says ….
 ## Original
 (the article text, not translated)
 ```
@@ -117,6 +118,7 @@ Once, at the start:
 - `author` and `published` are written only when the page states them.
 - Tags cannot contain spaces, so `AI safety` is written `AI-safety` (`C++` becomes `Cpp`, `C#` becomes `Csharp`).
 - **Related notes**: up to three notes in that folder that share tags with this one are written under `## Related` as `[[links]]`, so articles connect directly in Obsidian's graph and backlinks. The panel lists them after saving, and a title opens that article's original page in a new tab. They are picked by most shared tags, then rarer tags, then newer notes, without another model call. A single shared tag links two notes only when that tag is rare in the folder.
+- **Compared with what you read before**: once a folder is set up, related notes are looked up when the insights are ready, and the panel shows under them which earlier article makes the same point, a different one, or fills a gap. Nothing is shown when no article really connects. Saving writes it under `## Related`. It takes two more short requests and can be turned off under **Save to Obsidian** in the settings.
 - **Ask your saved notes**: icon → **Ask your saved notes**, or the panel's **Ask** tab → **Notes you saved**. It reads your own lines, the insights and the sections you added from the notes in the subfolder (not the article text), answers, and links the articles it used. With a very large number of notes it reads the most recent ones that fit and says how many. The answer is not saved.
 - **A line of your own**: type in the box above the buttons and it goes to the top of the note (`## My note`). It is optional. It is cleaned like the rest (see below), so links and tags typed there stay plain text.
 - **Save the questions and answers too**: once you have asked something about the page, a checkbox appears above the buttons. With it on, the questions and answers go under `## Questions and answers`, and each later save adds the new ones at the end. It is on in the Ask tab and off in the others. From the Ask tab you can save just those, without a summary.
@@ -194,6 +196,7 @@ Most testing has been English → Korean. Other languages use the same prompts a
 - One thing is written to disk: when you have chosen a folder and press **Save to Obsidian**, a note (address, keywords, insights, original text) is written into that folder's subfolder. Nothing is written unless you press it.
 - To pick keywords when saving, the article title, the insights and the keyword names already in that folder are sent to the server you configured.
 - Once a folder is chosen, opening the panel reads the front matter (address and date) of the notes in that subfolder to see whether you saved this article before. Nothing of this is sent anywhere.
+- Once a folder is chosen, making insights also sends the article title, the insights, the keyword names already in that folder, and the titles and insights (or summaries) of up to eight related notes to the analysis model's server, to compare them. Your own lines and the sections you added are not sent. Turn it off in the settings and nothing of this is sent. The result is drawn where the page you are reading cannot see it.
 - When you ask your saved notes, your own lines, the insights and the sections you added from the notes in that folder are sent to the analysis model's server. They are not sent otherwise.
 - If the translation model and the analysis model are on different servers, paragraphs go to the translation model's server, and the article text for summaries, analysis and insights, as well as the keyword request, go to the analysis model's server.
 - The page title is sent along with the paragraphs, as context for the translation.

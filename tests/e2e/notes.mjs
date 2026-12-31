@@ -20,12 +20,14 @@ function check(name, ok, detail = "") {
 
 // ---------- 가짜 모델 서버 + 검사용 페이지 ----------
 
-const PAGES = ["article.html", "article-div.html", "article-thread.html"];
+const PAGES = ["article.html", "article-div.html", "article-thread.html", "article-comments.html"];
 const readRequests = []; // 읽기 패널이 보낸 요청 (요약 · 분석 · 인사이트)
 const noteQuestions = []; // 전에 읽은 글에 묻는 요청
 const corrections = []; // 답에 섞인 다른 나라 말을 고쳐 달라는 요청
 const keywordRequests = []; // 남길 때 키워드를 묻는 요청
 let nextKeywords = "LLM, AI safety"; // 키워드 요청에 돌려줄 답
+const compareRequests = []; // 인사이트를 전에 읽은 글과 비교해 달라는 요청
+let nextLinks = "none"; // 그 답
 
 // 인사이트의 답. 노트에 들어가면 안 되는 것들을 일부러 섞었다: 태그, 그림, 위키링크, 나쁜 링크, 그려지는 코드 블록, 플러그인 명령.
 // 끝의 인용 둘 가운데 첫째만 첫 글(article.html)에 있는 문장이다. 둘째는 지어낸 것이고, 둘째 글에는 둘 다 없다.
@@ -58,6 +60,10 @@ const server = createServer((req, res) => {
       } else if (system.startsWith("You answer questions from")) {
         noteQuestions.push(body.messages);
         send("워커의 수명 이야기는 전에 읽었다 [2]. 없는 번호 [7].");
+      } else if (system.startsWith("You help a reader connect")) {
+        compareRequests.push(body.messages[1].content);
+        await sleep(1200); // 비교가 끝나기 전에 남기기를 눌렀을 때를 본다
+        send(nextLinks);
       } else if (system.startsWith("You repair a text")) {
         corrections.push(body.messages[1].content);
         send("1. 아주");
@@ -366,6 +372,63 @@ try {
   await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileT ?? "")}).catch(() => {}); return true;`);
   await board.close();
 
+  // ===== [6-3] 전에 읽은 글과 비교 =====
+  // 비교한 것은 닫힌 Shadow DOM 안에 있어 페이지의 스크립트로는 볼 수 없다: 개발자 도구의 눈(pierce)으로 읽는다.
+  const comparedIn = async (page) => {
+    const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true }, page.session);
+    const find = (node, test) => (test(node) ? node : [...(node.shadowRoots ?? []), ...(node.children ?? [])].map((child) => find(child, test)).find(Boolean));
+    const attr = (node, name) => node.attributes?.[node.attributes.indexOf(name) + 1];
+    const box = find(root, (node) => node.attributes?.includes("class") && attr(node, "class") === "compared");
+    if (!box) return null;
+    const textOf = (node) => (node.localName === "style" ? "" : (node.nodeValue ?? "") + (node.children ?? []).map(textOf).join(""));
+    const links = [];
+    find(box, (node) => (node.localName === "a" && links.push(attr(node, "href")), false));
+    return { closed: box.shadowRoots[0].shadowRootType === "closed", text: box.shadowRoots.map(textOf).join(""), links };
+  };
+  const urlC = origin + "/article-comments.html";
+  const c = await openPage(urlC);
+  await step("[6-3] 전에 읽은 글과 비교", c);
+  nextKeywords = "LLM, RAG";
+  nextLinks = "2 | Notes on batching requests | differs | 언제 묶나 | 그 글은 묶어 보내라 하고, <b>이 글</b>은 하나씩 보내라 한다.\n1 | 지어낸 글 | same | 물음 | 없는 글이다.";
+  const askedBefore = keywordRequests.length;
+  const rc = await openInsight(c, urlC);
+  await rc.click(".save"); // 비교하는 중에 누른다
+  await waitState(rc, "남겼습니다");
+  const seen = await comparedIn(c);
+  check("인사이트 아래에 이어지는 글과 까닭이 보인다 (번호가 틀려도 제목을 따르고, 지어낸 글은 뺀다)", seen?.text === "전에 읽은 글과 비교Notes on batching requests" + today + "다른 점: 그 글은 묶어 보내라 하고, <b>이 글</b>은 하나씩 보내라 한다." && JSON.stringify(seen.links) === JSON.stringify([urlB]), JSON.stringify(seen));
+  check("페이지의 스크립트는 그 글을 읽지 못한다", seen?.closed && (await rc.q("root.querySelector('.compared').shadowRoot")) === null && (await rc.q("root.innerHTML.includes('Notes on batching')")) === false, JSON.stringify(seen));
+  const comparing = compareRequests[0] ?? "";
+  check("비교에는 노트의 한 줄과 인사이트만 보낸다 (메모와 원문은 빼고)", compareRequests.length === 1 && comparing.startsWith("<new>\nTitle: Reviewing code nobody wrote\n\n## 한 줄\n") && comparing.includes('<article number="1">\nTitle: Notes on batching requests\n\n## 한 줄\n') && comparing.includes('<article number="2">\nTitle: How service workers stay alive\n\n## 한 줄\n') && !comparing.includes("나중에 써먹자") && !comparing.includes("다시 읽고 적은 메모") && !comparing.includes("[[다른 노트]]") && !comparing.includes("BODYMARK1"), comparing.slice(0, 900));
+  check("비교하는 중에 남겨도 키워드는 한 번만 묻는다", keywordRequests.length === askedBefore + 1, String(keywordRequests.length - askedBefore));
+  const fileC = (await vault.list(FOLDER)).find((name) => name.includes("Reviewing code"));
+  const noteC = fileC ? await vault.read(FOLDER, fileC) : "";
+  check("노트의 관련 글 아래에 어떻게 이어지는지 적힌다", noteC.includes("\n## 관련 글\n\n- [[" + fileB.replace(/\.md$/, "") + "]] (LLM, RAG)\n  - **다른 점**: 그 글은 묶어 보내라 하고, \\<b>이 글\\</b>은 하나씩 보내라 한다.\n\n## 원문\n"), noteC.slice(noteC.indexOf("## 관련 글") - 20, noteC.indexOf("## 관련 글") + 260));
+  check("위에 보인 글을 남긴 뒤에 또 적지 않는다", (await rc.q("!!root.querySelector('.savebar .related')")) === false);
+  await rc.click("[data-mode=summary]");
+  check("요약 탭에는 비교가 없다", (await comparedIn(c)) === null);
+  await c.close();
+  const again = await openPage(urlC);
+  await cdp.evaluate(worker, "chrome.storage.session.get(null).then((all) => chrome.storage.session.remove(Object.keys(all).filter((key) => all[key] === " + JSON.stringify(nextLinks) + ")))");
+  const slow = await openInsight(again, urlC); // 비교만 새로 묻는다: 1초 남짓 걸린다
+  await slow.q("(getSelection().removeAllRanges(), window.__line = root.querySelector('.answer li'), true)");
+  await waitFor("늦게 온 비교", async () => !!(await comparedIn(again)), 5000).catch(() => {});
+  check("비교가 늦게 와도 읽던 답을 다시 그리지 않는다", !!(await comparedIn(again)) && compareRequests.length === 2 && (await slow.q("window.__line === root.querySelector('.answer li') && [...root.querySelector('.thread').children].map((node) => node.className).join()")) === "answer,compared,savebar", String(await slow.q("[...root.querySelector('.thread').children].map((node) => node.className).join()")));
+  await slow.click(".close");
+  await again.eval("location.reload()").catch(() => {});
+  await sleep(1500);
+  await openInsight(again, urlC);
+  await waitFor("다시 연 글의 비교", async () => !!(await comparedIn(again)), 5000).catch(() => {});
+  check("같은 글을 다시 열면 모델에 묻지 않고 비교를 보여 준다", !!(await comparedIn(again)) && compareRequests.length === 2 && keywordRequests.length === askedBefore + 1, `${compareRequests.length} ${keywordRequests.length - askedBefore}`);
+  await again.close();
+  await cdp.evaluate(worker, "chrome.storage.local.get('settings').then(({ settings }) => chrome.storage.local.set({ settings: { ...settings, compareNotes: false } }))");
+  const off = await openPage(urlC);
+  await openInsight(off, urlC);
+  await sleep(1000);
+  check("설정에서 끄면 비교하지 않는다", (await comparedIn(off)) === null);
+  await off.close();
+  await cdp.evaluate(worker, "chrome.storage.local.get('settings').then(({ settings }) => chrome.storage.local.set({ settings: { ...settings, compareNotes: true } }))");
+  await inExt(`await (await (await opfs.getDirectoryHandle("vault")).getDirectoryHandle(${JSON.stringify(FOLDER)})).removeEntry(${JSON.stringify(fileC ?? "")}).catch(() => {}); return true;`);
+
   await step("     인용에서 원문의 자리로", a);
   await a.eval("(getSelection().removeAllRanges(), scrollTo(0, 0), document.querySelector('article').style.paddingTop = '3000px', true)");
   check("원문에 있는 인용에만 '원문에서 보기'가 있다", (await ra.q("[...root.querySelectorAll('.jump')].map((node) => node.textContent).join()")) === "원문에서 보기");
@@ -429,6 +492,12 @@ try {
   await waitField("#saved", "저장했습니다.");
   const stored = await cdp.evaluate(worker, "chrome.storage.local.get('settings').then((r) => r.settings.notesFolder)");
   check("하위 폴더 이름은 저장 단추로 저장되고 정리된다", (await field("#notes-folder", "value")) === "내글" && stored === "내글", `${await field("#notes-folder", "value")} / ${stored}`);
+
+  const wasOn = await field("#compare-notes", "checked");
+  await opt.eval("(document.querySelector('#compare-notes').click(), document.querySelector('#save').click())");
+  const isOff = async () => (await cdp.evaluate(worker, "chrome.storage.local.get('settings').then((r) => r.settings.compareNotes)")) === false;
+  await waitFor("비교 끔", isOff, 5000).catch(() => {});
+  check("전에 읽은 글과 비교는 켜져 있고, 꺼서 저장할 수 있다", wasOn === true && (await isOff()) && (await field("#compare-notes", "checked")) === false, String(wasOn));
 
   await vault.connect();
   await step("[9] 바꾼 하위 폴더에 남기기", b);

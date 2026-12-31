@@ -6,13 +6,13 @@ import { CONFIG } from "./lib/config.js";
 import { currentPdfUrl, openPdfReader, pdfRequestKey } from "./lib/pdf-tab.js";
 import { openSideReader } from "./lib/side-tab.js";
 import { chat, translateTexts } from "./lib/ai-client.js";
-import { PREFIXES, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
+import { PREFIXES, askKey, createCache, readKey, translateWithCache, translationKey } from "./lib/cache.js";
 import { termsIn } from "./lib/glossary.js";
 import { createLimiter } from "./lib/limiter.js";
 import { repairStray } from "./lib/stray.js";
 import { renderMarkdown } from "./lib/render.js";
-import { buildKeywordMessages, buildNotesMessages, buildReadMessages } from "./lib/prompts.js";
-import { findSaved, getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
+import { buildCompareMessages, buildKeywordMessages, buildNotesMessages, buildReadMessages } from "./lib/prompts.js";
+import { findLinks, findSaved, getVaultHandle, permissionOf, readNotes, saveArticleNote } from "./lib/vault.js";
 import { batchFor, loadSettings, resolveReadService, resolveService, siteOf, targetLanguageOf } from "./lib/settings.js";
 import "./content/i18n.js"; // 화면 문구
 import "./content/article.js"; // pickFrame (여러 프레임의 본문 중 고르기)
@@ -437,11 +437,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       void openReader(message.tabId, message.mode).then(sendResponse);
       return true;
 
-    case "dualtr:ping": // 패널이 남기는 동안 20초마다 보낸다. 받는 것만으로 service worker 가 깨어 있다
+    case "dualtr:ping": // 패널이 남기거나 비교하는 동안 20초마다 보낸다. 받는 것만으로 service worker 가 깨어 있다
       break;
 
     case "dualtr:saveNote": // 읽기 패널의 'Obsidian에 남기기'
       void saveNote(message).then(sendResponse);
+      return true;
+
+    case "dualtr:compare": // 인사이트가 다 왔을 때: 전에 읽은 글과 비교
+      compareNotes(message).then(sendResponse, () => sendResponse(null));
       return true;
 
     case "dualtr:showQuote": // 패널의 인용에서 '원문에서 보기'
@@ -473,9 +477,41 @@ async function savedNoteOf({ url, source }) {
   return findSaved({ root, folder: (await loadSettings()).notesFolder, url, source });
 }
 
+// 방금 만든 인사이트를 전에 남긴 글과 견준다 (lib/vault.js 의 findLinks). 설정에서 껐거나 폴더에 닿지 못하면 조용히 null.
+async function compareNotes({ url, source, title, insight }) {
+  const settings = await loadSettings();
+  if (!settings.compareNotes) return null;
+  const root = await getVaultHandle();
+  if (!root || (await permissionOf(root)) !== "granted") return null;
+  const service = resolveReadService(settings);
+  const language = targetLanguageOf(settings);
+  // 같은 글을 다시 열면 인사이트는 기억에서 나온다: 비교도 보낼 것이 그대로면 다시 묻지 않는다.
+  const askOnce = async (messages, requestTimeoutMs, finish = (answer) => answer) => {
+    const key = await askKey(service, messages);
+    const [saved] = await cache.getMany([key]);
+    if (typeof saved === "string") return saved;
+    const answer = await finish(await chat(messages, { ...service, requestTimeoutMs }));
+    if (answer.trim()) await cache.setMany([[key, answer]]);
+    return answer;
+  };
+  return findLinks({
+    root,
+    folder: settings.notesFolder,
+    url,
+    source,
+    askKeywords: (existing) => askOnce(buildKeywordMessages({ title, insight, existing }), CONFIG.reader.keywordTimeoutMs),
+    askLinks: (notes) => {
+      const messages = buildCompareMessages({ title, insight, notes }, language.name);
+      const ask = (correction) => chat(correction, { ...service, requestTimeoutMs: CONFIG.reader.compareTimeoutMs });
+      return askOnce(messages, CONFIG.reader.compareTimeoutMs, (answer) => repairStray(answer, { source: messages[1].content, language, ask }));
+    },
+  });
+}
+
 // 글 하나를 사용자가 고른 폴더에 노트로 남긴다: 폴더 훑기 → 키워드 묻기 → 쓰기 (lib/vault.js).
 // 쓰는 곳이 여기(service worker)인 까닭: 폴더 권한은 확장의 것이라, 웹 페이지 안의 패널은 쓸 수 없다.
-async function saveNote({ url, article, insight, asked: pairs, memo, later, overwrite }) {
+// keywords, links: 인사이트를 전에 읽은 글과 비교할 때 이미 받아 둔 것 (없으면 여기서 키워드를 묻는다)
+async function saveNote({ url, article, insight, asked: pairs, memo, later, overwrite, keywords, links }) {
   try {
     const root = await getVaultHandle();
     if (!root) return { ok: false, code: "NO_FOLDER" };
@@ -485,7 +521,8 @@ async function saveNote({ url, article, insight, asked: pairs, memo, later, over
     const asked = Array.isArray(pairs) ? pairs : [];
     const material = insight || asked.map(({ question, answer }) => `${question}\n${answer}`).join("\n\n"); // 묻기만 하고 남길 때
     // 키워드는 그때 고른 분석 모델로 묻는다. 모델을 고르지 않았으면 여기서 던지고, 노트는 키워드 없이 남는다.
-    const askKeywords = (existing) =>
+    const askKeywords = async (existing) =>
+      keywords?.join(", ") ||
       chat(buildKeywordMessages({ title: article.title, insight: material, existing }), {
         ...resolveReadService(settings),
         requestTimeoutMs: CONFIG.reader.keywordTimeoutMs,
@@ -501,6 +538,7 @@ async function saveNote({ url, article, insight, asked: pairs, memo, later, over
       later: !!later,
       languageName: targetLanguageOf(settings).name,
       overwrite: !!overwrite,
+      links,
       askKeywords,
     });
   } catch (err) {

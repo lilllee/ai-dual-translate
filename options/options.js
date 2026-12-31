@@ -16,6 +16,7 @@ const autoSites = document.querySelector("#auto-sites");
 const glossary = document.querySelector("#glossary");
 glossary.placeholder = t("glossaryPlaceholder");
 const notesFolder = document.querySelector("#notes-folder");
+const compareNotes = document.querySelector("#compare-notes");
 const vault = {
   name: document.querySelector("#vault-name"),
   pick: document.querySelector("#vault-pick"),
@@ -96,6 +97,7 @@ function render() {
   autoSites.value = settings.autoSites.join("\n");
   glossary.value = formatGlossary(settings.glossary);
   notesFolder.value = settings.notesFolder;
+  compareNotes.checked = settings.compareNotes;
   list.textContent = "";
   settings.servers.forEach(addCard);
 }
@@ -257,7 +259,7 @@ async function save() {
     say(t("urlInvalid"), true);
     return;
   }
-  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, glossary: parseGlossary(glossary.value), autoSites: autoSites.value.split("\n"), panelPlace: panelPlace.value, notesFolder: notesFolder.value });
+  settings = await saveSettings({ ...settings, servers, targetLanguage: language.value, glossary: parseGlossary(glossary.value), autoSites: autoSites.value.split("\n"), panelPlace: panelPlace.value, notesFolder: notesFolder.value, compareNotes: compareNotes.checked });
   render(); // 정리된 값(공백 제거 등)으로 다시 보여 준다
   say(t("saved"));
 }

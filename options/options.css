@@ -124,6 +124,19 @@ select {
   min-width: 0;
   color: var(--text);
 }
+/* 켜고 끄는 칸: 상자와 설명을 한 줄에 */
+.vault .check {
+  grid-template-columns: var(--label) auto minmax(0, 1fr);
+  align-items: start;
+}
+.vault .check input {
+  width: auto;
+  margin: 4px 0 0;
+}
+.vault .check small {
+  font-size: inherit;
+  line-height: 1.6;
+}
 /* 한두 자리 숫자를 넣는 칸 */
 .server [name="concurrency"] {
   width: 76px;
